@@ -162,11 +162,13 @@ const World = {
       }
     }
 
-    // plancher et tapis de la tente
-    box(c, x - 10, y + 12, w + 34, h + 8, 14, 'rgba(70,35,30,.25)'); box(c, x, y, w, h, 8, '#b98f61');
-    for (let i = 0; i < 9; i++) box(c, x + 10, y + 12 + i * 38, w - 20, 36, 2, i % 2 ? '#cfa778' : '#c79e70');
-    box(c, 690, 440, 220, 118, 8, '#a8442f'); box(c, 700, 450, 200, 98, 4, '#d7803f'); box(c, 712, 462, 176, 74, 2, '#8f3a35');
-    for (let i = 0; i < 4; i++) poly(c, '#f0c06a', 734 + i * 44, 476, 750 + i * 44, 499, 734 + i * 44, 522, 718 + i * 44, 499);
+    // plancher et tapis de la tente (personnalisables)
+    const fl = TENT_FLOORS[S?.tent?.floor || 0] || TENT_FLOORS[0];
+    const rg = TENT_RUGS[S?.tent?.rug || 0] || TENT_RUGS[0];
+    box(c, x - 10, y + 12, w + 34, h + 8, 14, 'rgba(70,35,30,.25)'); box(c, x, y, w, h, 8, fl.base);
+    for (let i = 0; i < 9; i++) box(c, x + 10, y + 12 + i * 38, w - 20, 36, 2, i % 2 ? fl.a : fl.b);
+    box(c, 690, 440, 220, 118, 8, rg.a); box(c, 700, 450, 200, 98, 4, rg.b); box(c, 712, 462, 176, 74, 2, rg.c);
+    for (let i = 0; i < 4; i++) poly(c, rg.d, 734 + i * 44, 476, 750 + i * 44, 499, 734 + i * 44, 522, 718 + i * 44, 499);
     World.ground = g;
   },
 
@@ -258,6 +260,8 @@ const World = {
       if (Math.abs(wantRoof - World.roof) < .01) World.roof = wantRoof;
     }
     if (S && $('title').hidden) {
+      Game.tickEffects(dt);
+      if (S.me.effects?.burn && World.scene === 'desert') S.me.water = Math.max(0, S.me.water - dt * .9);
       if (Game.tickRobot(dt)) {
         if (World.scene === 'camp') { Sfx.noot(); World.say('Noot noot !'); }
         UI.toast('Noot a récupéré sur son socle et est prêt !');
@@ -327,15 +331,26 @@ const World = {
     }
     const run = held('run') && S.me.water > 0;
     const v = (run ? 300 : 195) * Game.speed();
-    if (dx || dy || steering) { World.path = []; World.wantTo = null; }
+    const hInfo = Game.activeHallu(), inv = hInfo?.meta?.invert;
+    if (dx || dy || steering) {
+      if (inv === 'full') { dx = -dx; dy = -dy; }
+      else if (inv === 'x') { dx = -dx; }
+      World.path = []; World.wantTo = null;
+    }
     else if (World.path.length) {
       dx = World.path[0].x - me.x; dy = World.path[0].y - me.y;
       if (Math.hypot(dx, dy) < v * dt + 3) { World.path.shift(); dx = dy = 0; }
     }
     if (dx || dy) {
       const d = Math.hypot(dx, dy);
-      World.face(me, dx, dy);
-      if (!World.move(me, dx / d * v * dt, dy / d * v * dt)) World.path = [];
+      let vx = dx / d, vy = dy / d;
+      if (S.me.effects?.drunk) {
+        const sway = Math.sin(World.t * 4.5) * .42;
+        const nx = vx * Math.cos(sway) - vy * Math.sin(sway), ny = vx * Math.sin(sway) + vy * Math.cos(sway);
+        vx = nx; vy = ny;
+      }
+      World.face(me, vx, vy);
+      if (!World.move(me, vx * v * dt, vy * v * dt)) World.path = [];
       me.walk += dt * (run ? 19 : 12);
       if (run && World.scene === 'desert') S.me.water = Math.max(0, S.me.water - dt * (Game.today().type === 'heat' ? 4 : 2.5));
     } else if (!World.path.length) me.walk = 0;
@@ -418,7 +433,12 @@ const World = {
   hit(type) { // renvoie true si le joueur succombe
     World.invuln = 1.5; World.shake = .35;
     const p = Game.bite(type);
-    if (p) { World.float(POISONS[p].name + ' !', '#ff8a78'); Sfx.bite(); } else World.float('Attaque bloquée', CYAN);
+    if (p) {
+      World.float(POISONS[p].name + ' !', '#ff8a78');
+      const h = SNAKES[type].hallu;
+      if (h) World.float(SIDE_EFFECTS[h.id].name + ' !', SIDE_EFFECTS[h.id].color);
+      Sfx.bite();
+    } else World.float('Attaque bloquée', CYAN);
     return !!S.over;
   },
   updateShots(dt) { // crachats de cobra
@@ -474,7 +494,24 @@ const World = {
     World.snap = false;
     cam.x = clamp(cam.x + (me.x - cam.x) * f, cam.vw / 2, World.w - cam.vw / 2);
     cam.y = clamp(cam.y + (me.y - 25 - cam.y) * f, cam.vh / 2, World.h - cam.vh / 2);
-    const jolt = World.shake ? 5 : 0, ox = cam.vw / 2 - cam.x + rnd(-jolt, jolt), oy = cam.vh / 2 - cam.y + rnd(-jolt, jolt);
+    const jolt = World.shake ? 5 : 0;
+    const fx = S?.me?.effects || {};
+    const hObj = Game.activeHallu(), hId = hObj?.id, hPow = hObj ? hObj.left / hObj.total : 0;
+    const drunk = fx.drunk ? fx.drunk.left / fx.drunk.total : 0;
+    const swayAmp = hId === 'truffle_trip' ? 18 : hId === 'venom_nightmare' ? 16 : hId === 'venom_mirror' ? 11 : hId === 'hallucination' ? 13 : 0;
+    const swayX = (hPow ? Math.sin(World.t * (hId === 'truffle_trip' ? 3.8 : 2.6)) * swayAmp * hPow : 0) + (drunk ? Math.sin(World.t * 2.1) * 10 * drunk : 0);
+    const swayY = (hPow ? Math.cos(World.t * (hId === 'venom_nightmare' ? 3.2 : 2.2)) * (swayAmp * .7) * hPow : 0) + (drunk ? Math.cos(World.t * 1.8) * 7 * drunk : 0);
+    if (cv.style) {
+      const filters = [];
+      if (hId === 'hallucination') filters.push(`hue-rotate(${Math.round(Math.sin(World.t * 1.9) * 140 * hPow)}deg) saturate(${(1 + hPow * 1.1).toFixed(2)})`);
+      else if (hId === 'truffle_trip') filters.push(`hue-rotate(${Math.round((World.t * 110) % 360)}deg) saturate(${(1 + hPow * 1.5).toFixed(2)}) contrast(${(1 + hPow * .2).toFixed(2)})`);
+      else if (hId === 'venom_mirror') filters.push(`sepia(${(.55 * hPow).toFixed(2)}) hue-rotate(${Math.round(62 * hPow)}deg) saturate(${(1 + hPow * 1.1).toFixed(2)}) contrast(${(1 + hPow * .18).toFixed(2)})`);
+      else if (hId === 'venom_nightmare') filters.push(`contrast(${(1 + hPow * .48).toFixed(2)}) saturate(${(1 + hPow * .8).toFixed(2)}) hue-rotate(${Math.round(-36 * hPow)}deg) brightness(${(1 - hPow * .18).toFixed(2)})`);
+      if (drunk > 0) filters.push(`blur(${(drunk * 1.6).toFixed(2)}px)`);
+      if (fx.burn) filters.push('contrast(1.08) saturate(1.25)');
+      cv.style.filter = filters.join(' ');
+    }
+    const ox = cam.vw / 2 - cam.x + rnd(-jolt, jolt) + swayX, oy = cam.vh / 2 - cam.y + rnd(-jolt, jolt) + swayY;
     c.setTransform(cam.s, 0, 0, cam.s, ox * cam.s, oy * cam.s);
     c.drawImage(World.ground, 0, 0);
 
@@ -496,6 +533,54 @@ const World = {
     for (const o of list) { c.save(); c.translate(o.x, o.y); o.d(c); c.restore(); }
 
     World.drawLight(c);
+    if (hId === 'hallucination' && hPow > 0) {
+      for (let i = 0; i < 12; i++) {
+        const a = World.t * (.8 + i * .12) + i * 1.1, r = 90 + (i % 4) * 70;
+        el(c, me.x + Math.cos(a) * r, me.y - 20 + Math.sin(a * 1.3) * r * .6, 8 + Math.sin(World.t * 3 + i) * 4, 8 + Math.sin(World.t * 3 + i) * 4, `hsla(${(World.t * 90 + i * 35) % 360},90%,70%,${(.28 * hPow).toFixed(2)})`);
+      }
+    } else if (hId === 'truffle_trip' && hPow > 0) {
+      for (let i = 0; i < 6; i++) {
+        const a = World.t * 1.7 + i * TAU / 6, r = 80 + (i % 3) * 85;
+        ring(c, me.x + Math.cos(a) * r, me.y - 20 + Math.sin(a) * r * .65, 22 + Math.sin(World.t * 5 + i) * 8, 14, `hsla(${(World.t * 140 + i * 60) % 360},95%,68%,${(.42 * hPow).toFixed(2)})`, 3);
+      }
+    } else if (hId === 'venom_mirror' && hPow > 0) {
+      // Vignette vert toxique + faux yeux jaunes de serpents dans l'ombre
+      const vg = c.createRadialGradient(me.x, me.y - 15, 110, me.x, me.y - 15, 420);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(18,52,14,${(.72 * hPow).toFixed(2)})`);
+      c.fillStyle = vg; c.fillRect(cam.x - cam.vw / 2 - 20, cam.y - cam.vh / 2 - 20, cam.vw + 40, cam.vh + 40);
+      for (let i = 0; i < 6; i++) {
+        const blink = Math.sin(World.t * 2.5 + i * 1.9) > -.2;
+        if (!blink) continue;
+        const a = i * TAU / 6 + Math.sin(World.t * .5 + i) * .25, r = 210 + (i % 2) * 70;
+        const ex = me.x + Math.cos(a) * r, ey = me.y - 20 + Math.sin(a) * r * .62;
+        el(c, ex - 6, ey, 4, 2.5, `rgba(215,255,65,${(.85 * hPow).toFixed(2)})`);
+        el(c, ex + 6, ey, 4, 2.5, `rgba(215,255,65,${(.85 * hPow).toFixed(2)})`);
+      }
+    } else if (hId === 'venom_nightmare' && hPow > 0) {
+      // Vignette cramoisie pulsante + serpents fantômes qui rampent autour
+      const pulse = .55 + Math.sin(World.t * 6) * .18;
+      const vg = c.createRadialGradient(me.x, me.y - 15, 90, me.x, me.y - 15, 390);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(72,6,18,${(pulse * hPow).toFixed(2)})`);
+      c.fillStyle = vg; c.fillRect(cam.x - cam.vw / 2 - 20, cam.y - cam.vh / 2 - 20, cam.vw + 40, cam.vh + 40);
+      c.strokeStyle = `rgba(18,4,14,${(.72 * hPow).toFixed(2)})`; c.lineWidth = 7; c.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const baseA = World.t * (i % 2 ? .6 : -.5) + i * Math.PI / 2, r = 180 + (i % 2) * 65;
+        c.beginPath();
+        for (let j = 0; j < 10; j++) {
+          const a = baseA + j * .14, rr = r + Math.sin(World.t * 7 + j + i) * 14;
+          const sx = me.x + Math.cos(a) * rr, sy = me.y - 20 + Math.sin(a) * rr * .62;
+          if (j === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy);
+        }
+        c.stroke();
+      }
+    }
+    if (fx.euphoria) {
+      const k = fx.euphoria.left / fx.euphoria.total;
+      for (let i = 0; i < 6; i++) {
+        const a = World.t * 2 + i * TAU / 6;
+        el(c, me.x + Math.cos(a) * 34, me.y - 24 + Math.sin(a) * 18, 3, 3, `rgba(255,235,140,${(.75 * k).toFixed(2)})`);
+      }
+    }
     c.textAlign = 'center'; c.lineJoin = 'round'; c.font = `700 19px ${FONT}`;
     for (const f of World.floats) {
       c.globalAlpha = Math.min(1, (1.4 - f.t) * 2);
@@ -513,7 +598,8 @@ const World = {
   },
   listCamp(add) {
     const { x, y, w, h, door } = TENT, t = World.t;
-    const stripes = (c, len, top, hh) => { for (let i = 0; i < len; i += 26) box(c, i, top, Math.min(26, len - i), hh, 0, i / 26 % 2 ? '#f5e8cd' : '#d8603f'); };
+    const theme = TENT_THEMES[S?.tent?.theme] || TENT_THEMES.classic;
+    const stripes = (c, len, top, hh) => { for (let i = 0; i < len; i += 26) box(c, i, top, Math.min(26, len - i), hh, 0, i / 26 % 2 ? theme.b : theme.a); };
     for (const id of Game.machineIds()) add(...MACHINES[id].pos, c => {
       if (Game.isBuilding(id)) {
         const b = S.building[id];
@@ -527,16 +613,19 @@ const World = {
     add(JEEP.x, JEEP.y, c => Art.jeep(c, S.car));
     add(x + w / 2, y + 42, c => { // fond de la tente et côtés
       c.translate(-w / 2, -42);
-      box(c, 0, 0, 12, h, 0, '#d8603f'); box(c, w - 12, 0, 12, h, 0, '#b94d35');
-      stripes(c, w, -34, 70); box(c, 0, 24, w, 14, 0, 'rgba(70,30,40,.22)'); box(c, -8, -40, w + 16, 10, 5, '#8a5a3a');
-      line(c, '#8a5a3a', 3, 0, -34, -44, 18); line(c, '#8a5a3a', 3, w, -34, w + 44, 18);
+      box(c, 0, 0, 12, h, 0, theme.a); box(c, w - 12, 0, 12, h, 0, theme.a);
+      stripes(c, w, -34, 70); box(c, 0, 24, w, 14, 0, 'rgba(70,30,40,.22)'); box(c, -8, -40, w + 16, 10, 5, theme.pole);
+      line(c, theme.pole, 3, 0, -34, -44, 18); line(c, theme.pole, 3, w, -34, w + 44, 18);
     });
     for (const [a, b] of [[x, door[0]], [door[1], x + w]]) add((a + b) / 2, y + h, c => {
-      c.translate(-(b - a) / 2, 0); stripes(c, b - a, -26, 28); box(c, -4, -31, b - a + 8, 8, 4, '#8a5a3a');
+      c.translate(-(b - a) / 2, 0); stripes(c, b - a, -26, 28); box(c, -4, -31, b - a + 8, 8, 4, theme.pole);
     });
     const dockState = S.robot.broken ? 'broken' : S.robot.recover > 0 ? 'recover' : S.robot.mission || S.robot.battery <= 50 ? 'away' : 'ready';
-    add(800, 345, c => Art.computer(c, t)); add(625, 395, Art.bed); add(605, 545, Art.wardrobe); add(970, 385, c => Art.dock(c, t, dockState));
-    if (World.roof > .01) add(x + w / 2, y + h + 1, c => { c.globalAlpha = World.roof; Art.tentRoof(c, t); c.globalAlpha = 1; });
+    add(800, 345, c => Art.computer(c, t, Game.tentLv('computer')));
+    add(625, 395, c => Art.bed(c, Game.tentLv('bed')));
+    add(605, 545, c => Art.wardrobe(c, Game.tentLv('wardrobe')));
+    add(970, 385, c => Art.dock(c, t, dockState, Game.tentLv('dock')));
+    if (World.roof > .01) add(x + w / 2, y + h + 1, c => { c.globalAlpha = World.roof; Art.tentRoof(c, t, theme); c.globalAlpha = 1; });
   },
   listDesert(add) {
     const t = World.t;

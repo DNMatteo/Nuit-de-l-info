@@ -14,6 +14,7 @@ const ICONS = {
   energy: 'M13 3L5 14h6l-1 7 8-11h-6z', rain: 'M7 15a4 4 0 0 1 0-8 5 5 0 0 1 10 1 3.5 3.5 0 0 1 0 7zM8 18l-1 3M12 18l-1 3M16 18l-1 3',
   car: 'M3 16v-4l3-1 2-4h7l3 4 3 1v4zM7 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', fruit: 'M12 8c-5-3-8 1-7 6 1 4 4 7 7 5 3 2 6-1 7-5 1-5-2-9-7-6zM12 8c0-3 1-4 3-5',
   style: 'M8 4l4 2 4-2 5 3-2 4-3-1v10H8V10l-3 1-2-4z',
+  tent: 'M3 20L12 4l9 16H3zM12 12v8',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 .92 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51.92z',
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
@@ -24,7 +25,7 @@ const row = (icon, name, desc, a, label, v = '', why = null) => `<div class="row
 const clock = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor(h % 1 * 6) * 10).padStart(2, '0')}`;
 const fmtSec = s => { const n = Math.max(0, Math.ceil(s)); return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };
 
-const TABS = { env: ['map', 'Environnement'], cams: ['snake', 'Caméras'], shop: ['bag', 'Achat'], power: ['energy', 'Énergie'], quests: ['quest', 'Objectifs'], gems: ['gem', 'Pierres'], robot: ['robot', 'Noot'], style: ['style', 'Style'], casino: ['credit', 'Casino'] };
+const TABS = { env: ['map', 'Environnement'], cams: ['snake', 'Caméras'], shop: ['bag', 'Achat'], power: ['energy', 'Énergie'], tent: ['tent', 'Tente'], quests: ['quest', 'Objectifs'], gems: ['gem', 'Pierres'], robot: ['robot', 'Noot'], style: ['style', 'Style'], casino: ['credit', 'Casino'] };
 const SHOP_TAGS = [['all', 'Tout'], ['machine', 'Machine'], ['reserve', 'Réserve'], ['equip', 'Équipement'], ['noot', 'Noot']];
 
 const UI = {
@@ -78,6 +79,14 @@ const UI = {
   refresh() {
     const w = Game.today(), desert = World.scene === 'desert', run = World.run, me = S.me;
     UI.set('day', `<div class="when"><b>Jour ${S.day}</b><span>Camp niv. ${Game.campLevel()}</span><span>${clock(World.hour)}</span><span>${ic(w.type)}${w.temp} °C</span></div>` + (desert ? '' : `<p>${UI.hint()}</p>`));
+    if ($('effects')) {
+      const fxHtml = Object.entries(me.effects || {}).map(([id, e]) => {
+        const meta = SIDE_EFFECTS[id] || { name: id, color: '#ffc04a' };
+        const pct = clamp(e.left / e.total * 100, 0, 100);
+        return `<div class="fx-pill" title="${meta.desc || ''}"><div class="fx-top"><b style="color:${meta.color}">${meta.name}</b><span>${Math.ceil(e.left)} s</span></div>${meta.badge ? `<small class="fx-warn">${meta.badge}</small>` : ''}<div class="bar"><i style="width:${pct}%;background:${meta.color}"></i></div></div>`;
+      }).join('');
+      UI.set('effects', fxHtml);
+    }
     const gauge = (kind, val, stock, tip) => {
       const low = val < 35, zero = val <= 0;
       return `<button class="hud-gauge ${low ? 'low' : ''} ${zero ? 'zero' : ''}" data-a="quickEat" data-v="${kind}" title="${tip}" aria-label="${tip}">${ic(kind)}<span class="gbar"><i style="width:${clamp(val, 0, 100)}%"></i></span><small class="${stock ? '' : 'bad'}">×${stock}</small></button>`;
@@ -197,7 +206,7 @@ const UI = {
     }
   },
   robotPanel() {
-    const r = S.robot;
+    const r = S.robot, lvl = Game.nootLvl(), next = NOOT_LEVELS[(r.level || 1) + 1];
     const offers = (r.offers || []).map((m, i) => {
       const d = Game.missionDays(m), rate = Game.missionSuccess(m);
       const cls = rate >= 75 ? 'good' : rate >= 50 ? 'mid' : 'bad';
@@ -206,15 +215,50 @@ const UI = {
       const desc = `${zName} · ${d} jour${d > 1 ? 's' : ''}, ${m.battery} % batterie · Rapporte : ${loot}.<br><span class="rate ${cls}">Réussite : ${rate} %</span>`;
       return row(m.icon, m.name, desc, 'send', 'Envoyer', String(i), Game.why.mission(i));
     }).join('');
-    return `<h2 class="noot-dock">Noot, robot pingouin</h2>${bar('health', 'Vie', r.health, 35)}${bar('battery', 'Batterie', r.battery, 35)}<p class="state ${r.broken || r.recover > 0 ? 'bad' : ''}">${UI.robotState()}</p>`
-      + row('style', 'Personnaliser Noot', 'Couleurs, accessoires et skins achetables pour Noot.', 'openNootStyle', 'Personnaliser')
+    const customRow = Game.nootCanCustomize()
+      ? row('style', 'Personnaliser Noot', 'Couleurs, accessoires et skins achetables pour Noot.', 'openNootStyle', 'Personnaliser')
+      : row('style', 'Personnaliser Noot (verrouillé)', `Débloqué au niveau ${NOOT_CUSTOM_LEVEL} de Noot (actuellement niveau ${r.level}). Fais-le évoluer ci-dessous !`, 'openNootStyle', `Niv. ${NOOT_CUSTOM_LEVEL}`, '', `Atteins le niveau ${NOOT_CUSTOM_LEVEL} de Noot.`);
+    const evoRow = next
+      ? row('build', `Évoluer → Niv. ${r.level + 1} · ${next.name}`, `${next.desc}<br>Pièce : <b>${next.gear}</b> · Critère : ${r.done}/${next.missions} missions terminées.`, 'evolveNoot', `${Game.price(next.cost)} crédits`, '', Game.why.evolveNoot())
+      : row('check', `Niveau ${r.level} · ${lvl.name}`, `Noot est au niveau maximum (${lvl.gear}) !`);
+    const healCost = Game.healCost();
+    const intro = r.level === 1
+      ? '<p class="why">Noot est un vieux robot cabossé et fragile : répare-le et fais-le évoluer en ajoutant de nouvelles pièces !</p>'
+      : `<p class="dim">Niveau ${r.level} · <b>${lvl.name}</b> (${lvl.gear}) · ${r.done} mission${r.done > 1 ? 's' : ''} accomplie${r.done > 1 ? 's' : ''}</p>`;
+    return `<h2 class="noot-dock">Noot, robot pingouin · Niv. ${r.level}</h2>${intro}${bar('health', 'Vie', r.health, 35)}${bar('battery', 'Batterie', r.battery, 35)}<p class="state ${r.broken || r.recover > 0 ? 'bad' : ''}">${UI.robotState()}</p>`
+      + '<h3>Évolution & Pièces</h3>' + evoRow + customRow
       + (r.broken ? row('build', 'Réparer Noot', 'Utilise ton action du jour et 30 de concentration.', 'repair', 'Réparer', '', Game.why.repair()) : '')
       + '<h3>Missions disponibles (3 aléatoires)</h3>'
       + offers
       + '<h3>Entretien</h3>'
-      + row('battery', 'Recharger', 'Noot reste au camp : +60 % batterie (+5 % vie).', 'charge', 'Recharger', '', Game.why.charge())
-      + row('health', 'Réparer la coque', `Restaure +45 % vie à Noot. Coûte ${NOOT_HEAL_COST} crédits et ${NOOT_HEAL_FOCUS} concentration (ne prend pas son action).`, 'healRobot', `${NOOT_HEAL_COST} crédits`, '', Game.why.healRobot())
+      + row('battery', 'Recharger', `Noot reste au camp : +${Game.tentLv('dock') >= 2 ? 75 : 60} % batterie (+5 % vie).`, 'charge', 'Recharger', '', Game.why.charge())
+      + row('health', 'Réparer la coque', `Restaure +45 % vie à Noot. Coûte ${healCost} crédits et ${NOOT_HEAL_FOCUS} concentration (ne prend pas son action).`, 'healRobot', `${healCost} crédits`, '', Game.why.healRobot())
       + (S.up.recycle ? row('food', 'Nourrir Noot', '1 nourriture : +30 % batterie (+5 % vie). Ne prend pas son action.', 'feed', 'Nourrir', '', Game.why.feed()) : '');
+  },
+  tentPanel() {
+    const t = S.tent;
+    const sw = (part, list, cur) => `<div class="swatches">${list.map((x, i) => `<button class="swatch ${cur === i ? 'on' : ''}" style="background:${x.a}" title="${x.name}" aria-label="${x.name}" data-a="tentLook:${part}" data-v="${i}"></button>`).join('')}</div>`;
+    const themes = Object.entries(TENT_THEMES).map(([id, th]) => {
+      const owned = t.owned.includes(id), worn = t.theme === id, why = Game.why.tentTheme(id), cost = Game.price(th.cost);
+      const act = worn ? btn('tentTheme', 'Équipé', id, 'on', true)
+        : owned ? btn('tentTheme', 'Appliquer', id, 'main')
+          : btn('tentTheme', `${cost} crédits`, id, why ? '' : 'main', !!why);
+      return `<div class="row"><span class="badge" style="background:${th.a};border-color:${th.b}"></span><div><b>${th.name}</b><p>${th.desc}</p>${!owned && why ? `<p class="why">${why}</p>` : ''}</div>${act}</div>`;
+    }).join('');
+    const ups = Object.entries(TENT_UPGRADES).map(([id, u]) => {
+      const lv = Game.tentLv(id), cur = u.levels[lv], next = u.levels[lv + 1];
+      if (!next) return row('check', `${u.name} · Niv. ${lv} (max)`, `${cur.name} — ${cur.desc}`);
+      return row(u.icon, `${u.name} · Niv. ${lv} → ${lv + 1} (${next.name})`, `Actuel : ${cur.name}. Prochain : ${next.desc}`, 'tentUp', `${Game.price(next.cost)} crédits`, id, Game.why.tentUp(id));
+    }).join('');
+    return `<h2 class="tent-panel">Ma tente</h2>
+      <p class="dim">Personnalise l'esthétique de ta tente et améliore ses équipements intérieurs.</p>
+      <h3>Améliorations de l'intérieur</h3>${ups}
+      <h3>Sol & Tapis (gratuits)</h3>
+      <div class="style-opts">
+        <div class="opt-row"><span class="dim">Plancher</span>${sw('floor', TENT_FLOORS, t.floor)}</div>
+        <div class="opt-row"><span class="dim">Tapis</span>${sw('rug', TENT_RUGS, t.rug)}</div>
+      </div>
+      <h3>Toile & Couleurs de la tente</h3>${themes}`;
   },
   nootStylePanel() {
     const st = S.nootStyle;
@@ -317,14 +361,14 @@ const UI = {
     shop() {
       const tag = UI.shopTag;
       const ids = Game.shopIds().map(id => [id, SHOP[id]]);
-      const shopRows = list => list.map(([id, i]) => row(i.icon, i.name, i.desc, 'buy', `${i.cost} crédits`, id, Game.why.buy(id))).join('');
+      const shopRows = list => list.map(([id, i]) => row(i.icon, i.name, i.desc, 'buy', `${Game.price(i.cost)} crédits`, id, Game.why.buy(id))).join('');
       const blocks = [];
       if (tag === 'all' || tag === 'machine') {
         blocks.push(`<h3>Machines</h3><p class="dim">Camp niveau ${Game.campLevel()}. ${UI.nextLevel()}</p>`
           + Game.machineIds().map(id => [id, MACHINES[id]]).map(([id, m]) => {
             if (Game.has(id)) return row('check', m.name, m.desc);
             if (Game.isBuilding(id)) return row('build', m.name, `En construction : ${fmtSec(S.building[id].left)} restantes (ou dors jusqu'au lendemain).`, 'install', 'En chantier', id, 'En cours de construction.');
-            return row('build', m.name, `${m.desc} Concentration : ${m.focus}. Construction : ${fmtSec(Game.buildTime(id))}.`, 'install', `${m.cost} crédits`, id, Game.why.install(id));
+            return row('build', m.name, `${m.desc} Concentration : ${m.focus}. Construction : ${fmtSec(Game.buildTime(id))}.`, 'install', `${Game.price(m.cost)} crédits`, id, Game.why.install(id));
           }).join(''));
       }
       if (tag === 'all' || tag === 'reserve') {
@@ -342,8 +386,9 @@ const UI = {
       return `<h2>Achat</h2><div class="seg tags">${SHOP_TAGS.map(([id, n]) => btn('shopTag', n, id, tag === id ? 'on' : '')).join('')}</div>`
         + (blocks.join('') || '<p class="dim">Rien de disponible dans cette catégorie pour le moment.</p>');
     },
+    tent: () => UI.tentPanel(),
     quests: () => `<h2>Objectifs du QG</h2><p>Nouveaux objectifs dans ${Game.daysLeftInWeek()} jour${Game.daysLeftInWeek() > 1 ? 's' : ''}.</p>` + S.quests.map((q, i) => row(q.paid ? 'check' : 'quest', q.text, `${q.done} sur ${q.n}`, 'claim', q.paid ? 'Encaissé' : `${q.reward} crédits`, i, q.paid ? 'Récompense reçue.' : q.done < q.n ? 'En cours.' : null)).join(''),
-    gems: () => '<h2>Registre des pierres</h2><p>Déclare tes trouvailles au QG contre des crédits. Les plus rares sont loin de la jeep.</p>' + Object.entries(GEMS).map(([id, g]) => `<div class="row"><span class="ic" style="color:${S.seen[id] ? g.color : '#55727a'}">${ic('gem')}</span><div><b>${S.seen[id] ? g.name : 'Pierre inconnue'}</b><p>${S.seen[id] ? `${g.price} crédits pièce. En stock : ${S.gems[id]}.` : "Trouve-la pour l'identifier."}</p></div>${S.seen[id] ? btn('sell', `Vendre · ${S.gems[id] * g.price}`, id, S.gems[id] ? 'main' : '', !S.gems[id]) : ''}</div>`).join(''),
+    gems: () => { const m = 1 + (Game.tentLv('computer') - 1) * .1; return '<h2>Registre des pierres</h2><p>Déclare tes trouvailles au QG contre des crédits. Les plus rares sont loin de la jeep.</p>' + Object.entries(GEMS).map(([id, g]) => `<div class="row"><span class="ic" style="color:${S.seen[id] ? g.color : '#55727a'}">${ic('gem')}</span><div><b>${S.seen[id] ? g.name : 'Pierre inconnue'}</b><p>${S.seen[id] ? `${Math.round(g.price * m)} crédits pièce. En stock : ${S.gems[id]}.` : "Trouve-la pour l'identifier."}</p></div>${S.seen[id] ? btn('sell', `Vendre · ${Math.round(S.gems[id] * g.price * m)}`, id, S.gems[id] ? 'main' : '', !S.gems[id]) : ''}</div>`).join(''); },
     robot: () => UI.robotPanel(),
     style: () => UI.stylePanel(),
     casino: () => Casino.html(),
@@ -435,7 +480,7 @@ const UI = {
     World.run = null;
     if (S.over) return UI.gameOver();
     World.enterCamp(); World.hour = 18; Game.save();
-    const hasNutr = sum.water || sum.food || sum.pepper || sum.melon || sum.star;
+    const hasNutr = sum.water || sum.food || sum.cactus_fig || sum.shroom || sum.nectar || sum.truffle || sum.pepper || sum.melon || sum.star;
     UI.modal(`<h2>${late ? 'Surpris par la nuit' : 'De retour au camp'}</h2>${late ? '<p class="why">Tu as perdu la moitié de ton sac et tu es blessé.</p>' : ''}<ul class="report">`
       + (Object.entries(sum).map(([k, n]) => `<li>${ic(ITEMS[k]?.icon || 'gem')}${(ITEMS[k] || GEMS[k]).name} ×${n}</li>`).join('') || '<li>Le sac est vide.</li>')
       + (bites ? `<li class="bad">${ic('snake')}${bites} morsure${bites > 1 ? 's' : ''}${Object.keys(S.me.poisons).length ? ' : soigne-toi avant de dormir' : ''}</li>` : '') + '</ul>'
@@ -472,7 +517,7 @@ const UI = {
   },
   start(fresh) {
     if (fresh || !Game.load()) Game.fresh();
-    Object.assign(Casino, { hand: null, deal: null, msg: '', bet: 10, game: 'bj' });
+    Casino.reset();
     $('title').hidden = $('modal').hidden = $('computer').hidden = true;
     document.body.classList.remove('intro');
     World.enterCamp(); Game.save(); UI.refresh(); Music.start();
@@ -484,9 +529,37 @@ const UI = {
     close: () => UI.close(), new: () => UI.start(true), continue: () => UI.start(false),
     interact: v => UI.interact(v), tab: v => { UI.tab = v; $('compBody').scrollTop = 0; }, phoneTab: v => { UI.phoneTab = v; },
     shopTag: v => { UI.shopTag = v; $('compBody').scrollTop = 0; },
-    openStyle: () => UI.modal(UI.stylePanel()),
+    openStyle: () => UI.modal(UI.stylePanel() + `<div class="btns">${btn('openTent', 'Personnaliser la tente')}</div>`),
+    openTent: () => UI.modal(UI.tentPanel()),
     openDock: () => UI.modal(UI.robotPanel()),
-    openNootStyle: () => UI.modal(UI.nootStylePanel()),
+    openNootStyle: () => { if (Game.nootCanCustomize()) UI.modal(UI.nootStylePanel()); },
+    evolveNoot: () => {
+      const lv = Game.evolveNoot();
+      if (!lv) return;
+      Sfx.build(); Sfx.noot(); World.say('NOOT NOOT !');
+      const info = NOOT_LEVELS[lv];
+      UI.toast(`Noot niveau ${lv} (${info.name}) : ${info.gear} !`);
+      if (!$('modal').hidden) UI.modal(UI.robotPanel());
+    },
+    tentTheme: v => {
+      const res = Game.buyTentTheme(v);
+      if (!res) return;
+      if (res === 'buy') { Sfx.cash(); UI.toast(`${TENT_THEMES[v].name} : appliqué à ta tente !`); } else Sfx.pick();
+      if (World.scene === 'camp') World.buildCamp();
+      if (!$('modal').hidden && $('modalBox').querySelector('.tent-panel')) UI.set('modalBox', UI.tentPanel() + btn('close', 'Fermer', '', 'ghost'));
+    },
+    tentLook: (v, sub) => {
+      Game.setTentLook(sub, v); Sfx.pick();
+      if (World.scene === 'camp') World.buildCamp();
+      if (!$('modal').hidden && $('modalBox').querySelector('.tent-panel')) UI.set('modalBox', UI.tentPanel() + btn('close', 'Fermer', '', 'ghost'));
+    },
+    tentUp: v => {
+      const lv = Game.upgradeTent(v);
+      if (!lv) return;
+      Sfx.build();
+      UI.toast(`${TENT_UPGRADES[v].name} niveau ${lv} : ${TENT_UPGRADES[v].levels[lv].name} !`);
+      if (!$('modal').hidden && $('modalBox').querySelector('.tent-panel')) UI.set('modalBox', UI.tentPanel() + btn('close', 'Fermer', '', 'ghost'));
+    },
     turnNoot: () => { UI.nootDir = [0, 3, 1, 2][([0, 3, 1, 2].indexOf(UI.nootDir) + 1) % 4]; },
     testNoot: () => Sfx.noot(),
     nootStyle: (v, sub) => { Game.setNootStyle(sub, v); Sfx.pick(); if (!$('modal').hidden && $('nootPreview')) UI.set('modalBox', UI.nootStylePanel() + btn('close', 'Fermer', '', 'ghost')); },
@@ -515,7 +588,13 @@ const UI = {
     go: v => { if (Game.startExpedition(v, UI.useKit)) { Game.save(); $('modal').hidden = true; UI.phoneTab = 'gps'; World.enterDesert(); Music.sync(); } },
     sleep: () => UI.sleep(),
     music: () => { Music.on = !Music.on; document.querySelectorAll('.music').forEach(b => { b.textContent = Music.on ? 'Musique' : 'Sans musique'; }); Music.sync(); },
-    use: v => { if (Game.use(v)) { Sfx.pick(); UI.toast(`${ITEMS[v].name} : ${ITEMS[v].desc.toLowerCase()}`); } },
+    use: v => {
+      if (Game.use(v)) {
+        const it = ITEMS[v];
+        Sfx.pick();
+        UI.toast(it.effect ? `${it.name} : effet ${SIDE_EFFECTS[it.effect.id].name} (${it.effect.dur} s) !` : `${it.name} : ${it.desc.toLowerCase()}`);
+      }
+    },
     quickEat: v => {
       if (!S.res[v]) {
         UI.toast(v === 'water'
@@ -596,6 +675,7 @@ const UI = {
     if ($('nootPreview')) UI.drawNootPreview($('nootPreview'));
     if ($('computer').hidden) return;
     if ($('region')) World.drawRegion($('region'));
+    if ($('wheel')) Casino.drawWheel($('wheel'));
     for (const id in ZONES) if ($('cam-' + id)) World.drawSnakeCam($('cam-' + id), id, Game.snakesIn(id));
   },
 };

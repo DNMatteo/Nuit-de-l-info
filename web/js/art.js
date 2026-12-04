@@ -56,35 +56,70 @@ const Art = {
     }
   },
 
-  penguin(c, dir, walk, broken, t, style = S?.nootStyle) {
+  penguin(c, dir, walk, broken, t, style = S?.nootStyle, level = S?.robot?.level || 1) {
     const body = NOOT_BODIES[style?.body] || NOOT_BODIES[0];
     const beak = (NOOT_BEAKS[style?.beak] || NOOT_BEAKS[0]).color;
     const led = (NOOT_LEDS[style?.led] || NOOT_LEDS[0]).color;
-    const acc = style?.acc || 'none', skin = style?.skin || 'classic';
+    const acc = level >= NOOT_CUSTOM_LEVEL ? (style?.acc || 'none') : 'none';
+    const skin = level >= NOOT_CUSTOM_LEVEL ? (style?.skin || 'classic') : 'classic';
     const o = dir === 2 ? -4 : dir === 3 ? 4 : 0;
+    const rusty = level <= 1;
     shade(c, 14, 5, 3);
     c.save();
     c.rotate(broken ? .9 : Math.sin(walk) * .13);
+    // Niveau 6 : réacteur dorsal énergétique (derrière)
+    if (level >= 6 && dir !== 1) {
+      box(c, -15, -26, 6, 15, 2, '#3d5568'); box(c, 9, -26, 6, 15, 2, '#3d5568');
+      const fl = 5 + Math.sin(t * 24) * 3;
+      poly(c, '#5ff0d6', -14, -11, -10, -11, -12, -11 + fl); poly(c, '#5ff0d6', 10, -11, 14, -11, 12, -11 + fl);
+    }
     if (skin === 'royal' && dir !== 1) poly(c, '#7c3eb8', -11, -26, 11, -26, 15, -2, -15, -2);
     el(c, -6, -1, 6, 3, beak); el(c, 6, -1, 6, 3, beak);
-    el(c, -13, -16, 4, 10, body.wing); el(c, 13, -16, 4, 10, body.wing);
-    el(c, 0, -18, 13, 18, body.color);
+    el(c, -13, -16, 4, 10, rusty ? '#3b3738' : body.wing); el(c, 13, -16, 4, 10, rusty ? '#3b3738' : body.wing);
+    el(c, 0, -18, 13, 18, rusty ? '#475059' : body.color);
+    // Niveau 1 : robot tout cabossé / rouillé + étincelles !
+    if (rusty) {
+      el(c, -6, -14, 4, 3, '#8c5334'); el(c, 7, -23, 3.5, 2.5, '#7a462b');
+      box(c, -9, -19, 6, 5, 1, '#6f7c85');
+      line(c, '#1c2329', 1.4, -3, -29, 2, -24, -1, -20);
+    }
     if (skin === 'royal' && dir === 1) { poly(c, '#7c3eb8', -12, -26, 12, -26, 15, -3, -15, -3); line(c, '#ffc04a', 2, -12, -25, 12, -25); }
+    if (level >= 6 && dir === 1) {
+      box(c, -9, -27, 18, 15, 4, '#2c4152'); box(c, -6, -24, 12, 8, 2, '#13252e'); el(c, 0, -20, 3, 3, CYAN);
+      const fl = 6 + Math.sin(t * 24) * 3;
+      poly(c, CYAN, -7, -12, -2, -12, -4.5, -12 + fl); poly(c, CYAN, 2, -12, 7, -12, 4.5, -12 + fl);
+    }
     if (skin === 'explorer') box(c, dir === 3 ? -14 : 7, -20, 7, 10, 2, '#9e6238');
     if (skin === 'classic') {
-      line(c, '#8da3b5', 1.5, 0, -35, 0, -43);
-      el(c, 0, -44, 2.5, 2.5, broken ? '#ff5a4d' : Math.sin(t * 4) > 0 ? led : '#2a8f80');
+      if (rusty) {
+        line(c, '#8c6b54', 1.5, 0, -35, 5, -40, 3, -44); // antenne tordue
+        el(c, 3, -45, 2.5, 2.5, Math.sin(t * 15) > .2 ? '#ffc04a' : '#703d2a');
+      } else {
+        line(c, '#8da3b5', 1.5, 0, -35, 0, -43);
+        el(c, 0, -44, 2.5, 2.5, broken ? '#ff5a4d' : Math.sin(t * 4) > 0 ? led : '#2a8f80');
+      }
     }
     if (dir !== 1) {
-      el(c, o, -13, 8.5, 11, '#f7f7f0');
+      el(c, o, -13, 8.5, 11, rusty ? '#d8d4c8' : '#f7f7f0');
       for (const k of [-4, 4]) { el(c, o + k, -26, 3.8, 4, '#f7f7f0'); el(c, o + k * .85, -26, 1.6, 2, '#111'); }
       if (skin === 'pirate') { line(c, '#15151a', 1.6, o - 9, -29, o + 8, -24); el(c, o + 4, -26, 4.2, 4, '#15151a'); }
       if (skin === 'cyber') { box(c, o - 8.5, -28.5, 17, 5, 2.5, '#142430'); box(c, o - 6.5, -27.2, 13, 2.2, 1, broken ? '#ff5a4d' : led); }
       poly(c, beak, o - 4, -23, o + 4, -23, o * 2, -17);
-      box(c, o - 3, -11, 6, 3, 1, broken ? '#ff5a4d' : led);
+      box(c, o - 3, -11, 6, 3, 1, broken ? '#ff5a4d' : rusty ? '#ffc04a' : led);
       if (acc === 'bow') { poly(c, led, o, -19, o - 6, -22, o - 6, -16); poly(c, led, o, -19, o + 6, -22, o + 6, -16); el(c, o, -19, 2, 2, '#fff'); }
       if (acc === 'scarf' || skin === 'chef') { box(c, -9, -21, 18, 4.5, 2, skin === 'chef' ? '#e0483e' : led); box(c, o + 4, -18, 4, 8, 1.5, skin === 'chef' ? '#e0483e' : led); }
     } else if (acc === 'scarf' || skin === 'chef') box(c, -9, -21, 18, 4.5, 2, skin === 'chef' ? '#e0483e' : led);
+    // Niveau 4+ : Bouclier énergétique sur l'aile gauche
+    if (level >= 4) {
+      poly(c, level >= 6 ? 'rgba(255,208,90,.85)' : 'rgba(95,240,214,.78)', -16, -24, -10, -22, -10, -10, -16, -6, -21, -11, -21, -21);
+      line(c, '#fff', 1.4, -16, -22, -16, -9);
+    }
+    // Niveau 5+ : Épée plasma dans l'aile droite
+    if (level >= 5) {
+      line(c, '#ffc04a', 3, 14, -14, 17, -18);
+      line(c, level >= 6 ? '#ffd24a' : CYAN, 3.2, 17, -18, 25, -34);
+      line(c, '#fff', 1.3, 18, -19, 24, -32);
+    }
     if (skin === 'explorer') { el(c, 0, -34, 15, 4.5, '#d9b36c'); el(c, 0, -38, 8.5, 5.5, '#ebc983'); box(c, -8, -37, 16, 2.5, 1, '#8f4a36'); }
     else if (skin === 'cyber') { ring(c, 0, -39, 10 + Math.sin(t * 4) * 1.5, 3.5, broken ? '#ff5a4d' : led, 2); }
     else if (skin === 'chef') { box(c, -8, -41, 16, 8, 2, '#fbf8ef'); el(c, -5, -43, 5.5, 5, '#fbf8ef'); el(c, 0, -45, 6, 5.5, '#fff'); el(c, 5, -43, 5.5, 5, '#fbf8ef'); }
@@ -92,6 +127,9 @@ const Art = {
     else if (skin === 'royal') { poly(c, '#ffc04a', -8, -34, 8, -34, 9, -43, 4, -38, 0, -45, -4, -38, -9, -43); el(c, 0, -37, 2.2, 2.2, led); }
     else if (acc === 'cap') { el(c, o * .4, -34, 9.5, 5, led); if (dir !== 1) el(c, o * 1.4, -32.5, o ? 8 : 10, 2.6, '#1a2c38'); }
     c.restore();
+    if (rusty && !broken && Math.sin(t * 14) > .78) {
+      line(c, '#ffd24a', 1.8, 4, -44, 9, -48); line(c, '#fff', 1.5, 2, -45, -2, -50);
+    }
     if (broken) for (let i = 0; i < 3; i++) {
       const p = (t * .5 + i / 3) % 1;
       el(c, Math.sin(p * 5 + i) * 6, -20 - p * 34, 4 + p * 7, 4 + p * 7, `rgba(60,55,65,${.4 * (1 - p)})`);
@@ -161,6 +199,30 @@ const Art = {
     }
   },
   fruit(c, type, t) {
+    if (type === 'shroom') {
+      shade(c, 16, 5);
+      for (const [x, y, s] of [[-9, 0, .8], [9, 2, .75], [0, -2, 1.05]]) {
+        box(c, x - 3 * s, y - 15 * s, 6 * s, 15 * s, 2, '#f0e6d8');
+        el(c, x, y - 16 * s, 11 * s, 7 * s, '#b84dff');
+        el(c, x - 4 * s, y - 18 * s, 2.2 * s, 2 * s, '#fff0b8');
+        el(c, x + 4 * s, y - 15 * s, 2 * s, 2 * s, CYAN);
+      }
+      el(c, 0, -22 + Math.sin(t * 4) * 2, 3, 3, 'rgba(220,140,255,.7)');
+      return;
+    }
+    if (type === 'nectar') {
+      shade(c, 15, 5);
+      el(c, 0, -9, 13, 10, '#c97830'); el(c, 0, -14, 10, 5, '#ffd24a');
+      el(c, 0, -14, 7, 3, '#fff0a8');
+      for (let i = 0; i < 3; i++) { const p = (t * .8 + i / 3) % 1; el(c, Math.sin(t * 3 + i) * 6, -18 - p * 12, 2.2, 2.2, `rgba(255,220,110,${1 - p})`); }
+      return;
+    }
+    if (type === 'truffle') {
+      shade(c, 14, 5);
+      el(c, -6, -4, 7, 6, '#593b2a'); el(c, 6, -5, 8, 6.5, '#6e4730'); el(c, 0, -10, 6.5, 5.5, '#85583a');
+      el(c, 2, -12, 2.5, 2.5, Math.sin(t * 5) > 0 ? '#ffd24a' : '#d074ff');
+      return;
+    }
     const [a, b] = { pepper: ['#ff4b2b', '#ffb02e'], melon: ['#35b98c', '#c9f29b'], star: ['#ffd84a', '#fff6c2'] }[type];
     shade(c, 18, 6); line(c, '#2f7d56', 4, -14, 0, 0, -12, 14, -2);
     for (const [x, y] of [[-11, -9], [10, -10], [0, -20]]) {
@@ -196,10 +258,10 @@ const Art = {
     box(c, -34, -67, 66, 6, 2, '#6b4a3c'); box(c, -22, -77, 20, 11, 2, '#c9783f'); box(c, 2, -75, 22, 9, 2, '#8f4a36');
     el(c, 48, -25, 4, 5, '#ffe9a0'); line(c, '#174f49', 2, 2, -35, 2, -10);
   },
-  computer(c, t) {
-    shade(c, 62, 18); box(c, -64, -32, 128, 34, 5, '#6e4b3b'); box(c, -64, -37, 128, 10, 4, '#966a4e');
-    box(c, -38, -92, 76, 50, 5, '#1c2c36'); box(c, -33, -87, 66, 40, 2, '#0d4a4c');
-    c.strokeStyle = CYAN; c.lineWidth = 2; c.beginPath();
+  computer(c, t, lv = 1) {
+    shade(c, 62, 18); box(c, -64, -32, 128, 34, 5, lv >= 3 ? '#2c3d4f' : '#6e4b3b'); box(c, -64, -37, 128, 10, 4, lv >= 3 ? '#3f586e' : '#966a4e');
+    box(c, -38, -92, 76, 50, 5, '#1c2c36'); box(c, -33, -87, 66, 40, 2, lv >= 3 ? '#182b4a' : '#0d4a4c');
+    c.strokeStyle = lv >= 3 ? '#ffc04a' : CYAN; c.lineWidth = 2; c.beginPath();
     for (let i = 0; i < 30; i++) c.lineTo(-29 + i * 2, -67 + Math.sin(i * .6 + t * 4) * 8 * Math.sin(i * .2));
     c.stroke();
     box(c, -62, -72, 20, 34, 3, '#1c2c36'); box(c, 42, -72, 20, 34, 3, '#1c2c36');
@@ -207,61 +269,71 @@ const Art = {
       box(c, -58, -67 + i * 6, 12, 2.5, 1, (t * 3 + i | 0) % 3 ? '#ffc04a' : '#5a4a30');
       box(c, 46, -67 + i * 6, 12, 2.5, 1, (t * 2 + i | 0) % 3 ? CYAN : '#24554e');
     }
+    if (lv >= 2) {
+      box(c, -60, -96, 18, 22, 2, '#1c2c36'); box(c, -57, -93, 12, 16, 1, '#125e5c');
+      line(c, '#8da3b5', 2, 52, -72, 52, -94); el(c, 52, -96, 4, 4, CYAN);
+    }
+    if (lv >= 3) {
+      ring(c, 0, -104 + Math.sin(t * 3) * 2, 16, 5, '#ffc04a', 2);
+      el(c, 0, -104 + Math.sin(t * 3) * 2, 5, 5, CYAN);
+    }
     box(c, -6, -43, 12, 7, 1, '#1c2c36'); box(c, -24, -35, 48, 6, 2, '#d8d5ca');
   },
-  bed(c) {
-    shade(c, 40, 14); box(c, -38, -42, 76, 44, 6, '#7a5341'); box(c, -34, -46, 68, 42, 6, '#f3ead6');
-    box(c, -8, -46, 42, 42, 6, '#c85c41'); box(c, 2, -46, 7, 42, 0, '#eec06b'); box(c, -30, -39, 18, 27, 6, '#fff');
+  bed(c, lv = 1) {
+    shade(c, 40, 14); box(c, -38, -42, 76, 44, 6, lv >= 3 ? '#2c4a58' : '#7a5341'); box(c, -34, -46, 68, 42, 6, '#f3ead6');
+    box(c, -8, -46, 42, 42, 6, lv >= 3 ? '#1f7a8c' : lv === 2 ? '#298a7a' : '#c85c41');
+    box(c, 2, -46, 7, 42, 0, '#eec06b'); box(c, -30, -39, 18, 27, 6, '#fff');
+    if (lv >= 2) { box(c, -26, -34, 10, 17, 4, '#d9f2ee'); line(c, '#ffc04a', 2, -8, -44, -8, -6); }
+    if (lv >= 3) { ring(c, 0, -48, 34, 10, CYAN, 2.5); }
   },
-  wardrobe(c) {
+  wardrobe(c, lv = 1) {
     shade(c, 28, 10);
-    box(c, -26, -58, 52, 58, 5, '#7a5341'); box(c, -22, -54, 44, 50, 3, '#966a4e');
+    box(c, -26, -58, 52, 58, 5, lv >= 3 ? '#4d3a2c' : '#7a5341'); box(c, -22, -54, 44, 50, 3, lv >= 3 ? '#6b4f3a' : '#966a4e');
     box(c, -17, -49, 16, 34, 2, '#9ce8e0'); line(c, '#fff', 2, -14, -44, -6, -34);
     box(c, 3, -49, 15, 34, 2, '#825940'); el(c, 7, -32, 2, 2, '#eec06b');
-    box(c, -28, -62, 56, 7, 3, '#634132');
+    box(c, -28, -62, 56, 7, 3, lv >= 3 ? '#ffc04a' : '#634132');
+    if (lv >= 2) { box(c, 24, -40, 8, 26, 2, '#5e6f7b'); el(c, 28, -36, 3, 3, CYAN); }
+    if (lv >= 3) line(c, CYAN, 2.5, -20, -56, 20, -56);
   },
-  dock(c, t, state = 'ready') {
+  dock(c, t, state = 'ready', lv = 1) {
     const col = state === 'broken' ? '#ff6a5c' : state === 'recover' ? '#6be88b' : state === 'away' ? '#ffc04a' : CYAN;
-    el(c, 0, 0, 38, 19, '#37505c'); el(c, 0, -3, 31, 15, '#1e3440');
+    el(c, 0, 0, 38, 19, lv >= 3 ? '#4d5d6b' : '#37505c'); el(c, 0, -3, 31, 15, '#1e3440');
     c.globalAlpha = .55 + Math.sin(t * (state === 'recover' ? 6 : 3)) * .35;
     ring(c, 0, -3, 22, 10, col, state === 'recover' ? 4 : 3);
+    if (lv >= 2) ring(c, 0, -3, 29, 13, '#ffc04a', 1.8);
     c.globalAlpha = 1;
     c.font = `700 10px ${FONT}`; c.textAlign = 'center'; c.fillStyle = col; c.fillText('NOOT', 0, 0);
     box(c, 31, -48, 14, 48, 3, '#37505c'); box(c, 34, -43, 8, 16, 1.5, '#13252e');
     const h = state === 'recover' ? 4 + ((t * 10) % 10) : state === 'away' ? 5 : 13;
     box(c, 35, -28 - h, 6, h, 1, col);
     el(c, 38, -51, 3, 3, col);
+    if (lv >= 3) { line(c, '#ffc04a', 3, -34, -4, -34, -52, 34, -52); el(c, 0, -52, 4, 4, CYAN); }
   },
-  tentRoof(c, t) { // toit complet de la tente quand le joueur est dehors (pieds en (TENT.x + w/2, TENT.y + h - 2))
+  tentRoof(c, t, theme = TENT_THEMES.classic) { // toit complet de la tente quand le joueur est dehors
     const { x, y, w, h, door } = TENT;
     const hw = w / 2, top = -(h - 2) - 42, bot = 4, midY = top + (bot - top) * .46;
     const d0 = door[0] - (x + hw), d1 = door[1] - (x + hw);
-    // haubans aux coins
-    line(c, '#8a5a3a', 2.5, -hw - 4, top + 12, -hw - 42, top + 58);
-    line(c, '#8a5a3a', 2.5, hw + 4, top + 12, hw + 42, top + 58);
-    line(c, '#8a5a3a', 2.5, -hw - 4, bot - 8, -hw - 36, bot + 18);
-    line(c, '#8a5a3a', 2.5, hw + 4, bot - 8, hw + 36, bot + 18);
-    // toile principale rayée couvrant entièrement l'intérieur
-    box(c, -hw - 10, top, w + 20, bot - top, 12, '#d8603f');
+    line(c, theme.pole, 2.5, -hw - 4, top + 12, -hw - 42, top + 58);
+    line(c, theme.pole, 2.5, hw + 4, top + 12, hw + 42, top + 58);
+    line(c, theme.pole, 2.5, -hw - 4, bot - 8, -hw - 36, bot + 18);
+    line(c, theme.pole, 2.5, hw + 4, bot - 8, hw + 36, bot + 18);
+    box(c, -hw - 10, top, w + 20, bot - top, 12, theme.a);
     c.save();
     c.beginPath(); c.roundRect(-hw - 10, top, w + 20, bot - top, 12); c.clip();
     for (let i = 0; i < w + 26; i += 28) {
-      box(c, -hw - 10 + i, top, 28, bot - top, 0, (i / 28 | 0) % 2 ? '#f5e8cd' : '#d8603f');
+      box(c, -hw - 10 + i, top, 28, bot - top, 0, (i / 28 | 0) % 2 ? theme.b : theme.a);
     }
-    // volume du toit à deux pans (pente nord ombrée, pente sud ensoleillée)
     box(c, -hw - 10, top, w + 20, midY - top, 0, 'rgba(70,30,38,.16)');
     box(c, -hw - 10, midY, w + 20, bot - midY, 0, 'rgba(255,245,215,.08)');
     box(c, -hw - 10, bot - 28, w + 20, 28, 0, 'rgba(65,28,35,.22)');
     c.restore();
-    // faîtage en bois au sommet + piquets latéraux
-    box(c, -hw - 14, midY - 6, w + 28, 12, 6, '#8a5a3a');
-    line(c, '#b37d56', 2, -hw - 10, midY - 2, hw + 10, midY - 2);
-    el(c, -hw - 14, midY, 6, 6, '#6b432b'); el(c, hw + 14, midY, 6, 6, '#6b432b');
-    // rebord avant festonné + entrée entrouverte (invite à entrer)
-    box(c, -hw - 12, bot - 6, w + 24, 9, 4, '#8a5a3a');
+    box(c, -hw - 14, midY - 6, w + 28, 12, 6, theme.pole);
+    line(c, 'rgba(255,255,255,.25)', 2, -hw - 10, midY - 2, hw + 10, midY - 2);
+    el(c, -hw - 14, midY, 6, 6, theme.pole); el(c, hw + 14, midY, 6, 6, theme.pole);
+    box(c, -hw - 12, bot - 6, w + 24, 9, 4, theme.pole);
     poly(c, '#1c1824', d0 + 6, bot + 2, d1 - 6, bot + 2, (d0 + d1) / 2, bot - 54);
-    poly(c, '#b94d35', d0 - 6, bot + 2, d0 + 14, bot + 2, (d0 + d1) / 2 - 4, bot - 54);
-    poly(c, '#b94d35', d1 + 6, bot + 2, d1 - 14, bot + 2, (d0 + d1) / 2 + 4, bot - 54);
+    poly(c, theme.a, d0 - 6, bot + 2, d0 + 14, bot + 2, (d0 + d1) / 2 - 4, bot - 54);
+    poly(c, theme.a, d1 + 6, bot + 2, d1 - 14, bot + 2, (d0 + d1) / 2 + 4, bot - 54);
     el(c, (d0 + d1) / 2, bot - 56, 6, 4, '#eec06b');
   },
   slot(c, t, ready) {
