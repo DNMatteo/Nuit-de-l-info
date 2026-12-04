@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Noot Oasis</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="intro">
+  <canvas id="game" aria-label="Le campement vu de dessus"></canvas>
+
+  <div id="hud">
+    <div id="day"></div>
+    <div id="res"></div>
+    <div id="run"></div>
+    <div id="prompt"></div>
+  </div>
+
+  <aside id="phone" aria-label="Téléphone">
+    <nav id="phoneNav"></nav>
+    <canvas id="gps" width="440" height="440" hidden></canvas>
+    <div id="phoneBody"></div>
+    <div class="foot"><button class="mute" data-a="mute">Son</button><button class="music" data-a="music">Musique</button><button data-a="phone">Ranger</button></div>
+  </aside>
+  <button id="phoneBtn" data-a="phone">Téléphone</button>
+
+  <section id="computer" aria-label="Ordinateur central" hidden>
+    <div class="screen">
+      <nav id="compNav"></nav>
+      <div id="compBody"></div>
+    </div>
+  </section>
+
+  <section id="modal" role="dialog" aria-modal="true" hidden><div id="modalBox"></div></section>
+
+  <section id="title">
+    <div>
+      <h1>Noot Oasis</h1>
+      <p>Un scientifique, un robot pingouin, et du sable à perte de vue. Survis, et fais pousser une oasis.</p>
+      <div class="btns">
+        <button id="continue" class="main" data-a="continue" hidden>Continuer</button>
+        <button class="main" data-a="new">Nouvelle partie</button>
+        <button class="mute" data-a="mute">Son</button>
+      </div>
+      <p class="keys"><kbd>ZQSD</kbd> ou clic pour marcher <kbd>E</kbd> pour agir <kbd>Maj</kbd> pour courir <kbd>T</kbd> pour le téléphone</p>
+    </div>
+  </section>
+
+  <div id="toasts" role="status"></div>
+  <div id="fade"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/casino.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
