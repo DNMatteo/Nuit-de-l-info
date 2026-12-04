@@ -6,24 +6,105 @@ const irnd = (a, b) => Math.floor(rnd(a, b + 1));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const weighted = o => { let r = Math.random() * Object.values(o).reduce((a, b) => a + b, 0); for (const k in o) if ((r -= o[k]) < 0) return k; return Object.keys(o)[0]; };
 const SAVE_KEY = 'noot-oasis-v2';
+const SETTINGS_KEY = 'noot-oasis-settings-v1';
+
+const DEFAULT_KEYS = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', interact: 'KeyE', phone: 'KeyT' };
+const DEFAULT_LABELS = { up: 'Z', down: 'S', left: 'Q', right: 'D', run: 'Maj', interact: 'E', phone: 'T' };
+
+const Settings = {
+  keys: { ...DEFAULT_KEYS },
+  labels: { ...DEFAULT_LABELS },
+  mouseSteer: false,
+  keyName(code, key = '') {
+    const map = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Espace', ShiftLeft: 'Maj', ShiftRight: 'Maj', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt', Enter: 'Entrée', Tab: 'Tab', Backspace: 'Retour' };
+    if (map[code]) return map[code];
+    if (key && key.length === 1 && key !== ' ') return key.toUpperCase();
+    return code.replace(/^(Key|Digit)/, '');
+  },
+  label: a => Settings.labels[a] || Settings.keyName(Settings.keys[a] || ''),
+  load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+      if (!d) return;
+      Settings.keys = Object.assign({ ...DEFAULT_KEYS }, d.keys || {});
+      Settings.labels = Object.assign({ ...DEFAULT_LABELS }, d.labels || {});
+      Settings.mouseSteer = !!d.mouseSteer;
+    } catch { /* stockage indisponible */ }
+  },
+  save() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ keys: Settings.keys, labels: Settings.labels, mouseSteer: Settings.mouseSteer }));
+    } catch { /* stockage indisponible */ }
+  },
+  bind(action, code, key = '') {
+    if (!DEFAULT_KEYS[action]) return;
+    const prevCode = Settings.keys[action], prevLabel = Settings.labels[action];
+    const other = Object.keys(Settings.keys).find(a => a !== action && Settings.keys[a] === code);
+    if (other) { Settings.keys[other] = prevCode; Settings.labels[other] = prevLabel; }
+    Settings.keys[action] = code;
+    Settings.labels[action] = Settings.keyName(code, key);
+    Settings.save();
+  },
+  preset(kind) {
+    const p = {
+      azerty: { up: ['KeyW', 'Z'], down: ['KeyS', 'S'], left: ['KeyA', 'Q'], right: ['KeyD', 'D'] },
+      qwerty: { up: ['KeyW', 'W'], down: ['KeyS', 'S'], left: ['KeyA', 'A'], right: ['KeyD', 'D'] },
+      arrows: { up: ['ArrowUp', '↑'], down: ['ArrowDown', '↓'], left: ['ArrowLeft', '←'], right: ['ArrowRight', '→'] },
+    }[kind];
+    if (!p) return;
+    for (const [a, [c, l]] of Object.entries(p)) { Settings.keys[a] = c; Settings.labels[a] = l; }
+    Settings.save();
+  },
+  reset() {
+    Settings.keys = { ...DEFAULT_KEYS };
+    Settings.labels = { ...DEFAULT_LABELS };
+    Settings.mouseSteer = false;
+    Settings.save();
+  },
+};
+Settings.load();
 
 let S = null; // état de la partie
 
 const Game = {
+  defaultStyle: () => ({ skin: 2, scarf: 0, hat: 'explorer', visor: 0, outfit: 'lab', owned: Object.keys(OUTFITS).filter(id => !OUTFITS[id].cost) }),
+  defaultNootStyle: () => ({ body: 0, beak: 0, led: 0, acc: 'none', skin: 'classic', owned: Object.keys(NOOT_SKINS).filter(id => !NOOT_SKINS[id].cost) }),
+  ensureStyle() {
+    const d = Game.defaultStyle();
+    S.style = Object.assign(d, S.style || {});
+    if (!Array.isArray(S.style.owned)) S.style.owned = d.owned;
+    for (const id of d.owned) if (!S.style.owned.includes(id)) S.style.owned.push(id);
+    if (!OUTFITS[S.style.outfit] || !S.style.owned.includes(S.style.outfit)) S.style.outfit = 'lab';
+    if (!HATS[S.style.hat]) S.style.hat = 'explorer';
+    const nd = Game.defaultNootStyle();
+    S.nootStyle = Object.assign(nd, S.nootStyle || {});
+    if (!Array.isArray(S.nootStyle.owned)) S.nootStyle.owned = nd.owned;
+    for (const id of nd.owned) if (!S.nootStyle.owned.includes(id)) S.nootStyle.owned.push(id);
+    if (!NOOT_SKINS[S.nootStyle.skin] || !S.nootStyle.owned.includes(S.nootStyle.skin)) S.nootStyle.skin = 'classic';
+    if (!NOOT_ACC[S.nootStyle.acc]) S.nootStyle.acc = 'none';
+    if (typeof S.robot.health !== 'number') S.robot.health = S.robot.broken ? 0 : 100;
+    if (typeof S.robot.recover !== 'number') S.robot.recover = 0;
+    if (!Array.isArray(S.robot.offers) || !S.robot.offers.length) Game.rollRobotMissions();
+    if (S.me.starve === undefined) S.me.starve = null;
+    if (!S.mActed) S.mActed = {};
+    if (!S.building) S.building = {};
+  },
   fresh() {
     S = {
       day: 1, hour: DAY_START, acted: false, out: null, over: null, won: false,
       credits: START.credits, casino: { level: 0, plays: 0 },
       res: Object.fromEntries([...Object.keys(ITEMS), 'kit'].map(k => [k, START[k] || 0])),
       gems: Object.fromEntries(Object.keys(GEMS).map(k => [k, 0])), seen: {},
-      me: { health: 100, food: 80, water: 80, focus: 80, poisons: {}, fast: false },
-      robot: { battery: 80, broken: false, acted: false, mission: null },
-      up: {}, gear: {}, car: 0, machines: [], off: [], weather: [], snakes: {}, quests: [],
+      me: { health: 100, food: 80, water: 80, focus: 80, poisons: {}, fast: false, starve: null },
+      robot: { battery: 80, health: 100, recover: 0, broken: false, acted: false, mission: null, offers: [] },
+      up: {}, gear: {}, car: 0, machines: [], off: [], building: {}, mActed: {}, weather: [], snakes: {}, quests: [],
+      style: Game.defaultStyle(), nootStyle: Game.defaultNootStyle(),
     };
     S.weather = ['clear', 'clear', 'heat'].map(Game.makeWeather);
     while (S.weather.length < 6) S.weather.push(Game.nextWeather());
     Game.newSnakes();
     Game.newQuests();
+    Game.rollRobotMissions();
   },
   save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch { /* stockage indisponible */ } },
   load() {
@@ -31,12 +112,23 @@ const Game = {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
       if (!s || s.over) return false;
       S = s;
+      Game.ensureStyle();
       if (S.out) { S.out = null; S.hour = DAY_END; } // page rechargée en pleine expédition
       return true;
     } catch { return false; }
   },
 
   has: id => S.machines.includes(id),
+  isBuilding: id => !!(S.building && S.building[id]),
+  buildTime: id => BUILD_SECONDS[MACHINES[id]?.level || 1] || 60,
+  ensureClearIfStarving() {
+    const urgent = S.me.food <= 0 || S.me.water <= 0 || S.me.starve != null || (S.me.food < 35 && !S.res.food) || (S.me.water < 35 && !S.res.water);
+    if (urgent && S.weather[0] && S.weather[0].type !== 'clear') {
+      S.weather[0] = Game.makeWeather('clear');
+      return true;
+    }
+    return false;
+  },
   campLevel: () => CAMP_LEVELS.filter(n => S.machines.length >= n).length,
   nextLevelIn: () => (CAMP_LEVELS[Game.campLevel()] ?? S.machines.length) - S.machines.length,
   machineIds: () => Object.keys(MACHINES).filter(id => MACHINES[id].level <= Game.campLevel()),
@@ -50,17 +142,53 @@ const Game = {
   today: () => S.weather[0],
   add(kind, n) { if (kind === 'credits') Game.earn(n); else S.res[kind] += n; },
   earn(n) { S.credits += n; if (!S.casino.level && S.credits >= CASINO_UNLOCK) S.casino.level = 1; },
-  gain(o) { for (const k in o) S.me[k] = clamp(S.me[k] + o[k], 0, 100); },
+  gain(o) {
+    for (const k in o) S.me[k] = clamp(S.me[k] + o[k], 0, 100);
+    if (S.me.food > 0 && S.me.water > 0) S.me.starve = null;
+  },
   hurt(n, cause) {
     S.me.health = clamp(S.me.health - n, 0, 100);
     if (S.me.health <= 0 && !S.over) S.over = cause;
   },
 
   // --- Énergie : 1 au départ, plus les sources. Chaque autre machine allumée consomme 1. ---
-  supply: (type = Game.today().type) => 1 + S.machines.reduce((a, id) => a + (MACHINES[id].power?.[type] || 0), 0),
+  hasFuel: id => Object.entries(MACHINES[id].fuel || {}).every(([k, n]) => S.res[k] >= n),
+  powerOf: (id, type = Game.today().type, checkFuel = true) => {
+    const m = MACHINES[id];
+    if (!m.power || !Game.has(id) || S.off.includes(id)) return 0;
+    if (checkFuel && !Game.hasFuel(id)) return 0;
+    return m.power[type] || 0;
+  },
+  supply: (type = Game.today().type, checkFuel = true) => 1 + S.machines.reduce((a, id) => a + Game.powerOf(id, type, checkFuel), 0),
   demand: () => S.machines.filter(id => !MACHINES[id].power && !S.off.includes(id)).length,
   blackout: () => Game.demand() > Game.supply(),
   running: id => Game.has(id) && !S.off.includes(id) && !Game.blackout(),
+  machineOnline: id => Game.has(id) && (MACHINES[id].power ? Game.powerOf(id) > 0 : Game.running(id)),
+  useMachine(id) {
+    if (!Game.has(id) || S.mActed[id]) return null;
+    const online = Game.machineOnline(id);
+    if (!online && id !== 'solar' && id !== 'weather') return null;
+    S.mActed[id] = true;
+    const nootHome = !S.robot.mission && !S.robot.broken;
+    if (id === 'condenser' || id === 'pump') { Game.gain({ water: 35 }); return { msg: "Eau fraîche bue directement à la machine (+35 soif) !", sfx: 'pick' }; }
+    if (id === 'greenhouse') { Game.gain({ food: 35 }); return { msg: 'Récolte fraîche grignotée dans la serre (+35 faim) !', sfx: 'pick' }; }
+    if (id === 'garden') { Game.gain({ food: 35, health: 10 }); return { msg: 'Fruits et plantes du jardin dégustés (+35 faim, +10 santé) !', sfx: 'pick' }; }
+    if (id === 'solar') { Game.earn(15); Game.gain({ focus: 10 }); return { msg: 'Panneaux dépoussiérés : +15 crédits et +10 concentration !', sfx: 'cash' }; }
+    if (id === 'windmill') { Game.gain({ focus: 15, water: 10 }); return { msg: 'Brise fraîche sous les pales (+15 concentration, +10 soif) !', sfx: 'pick' }; }
+    if (id === 'sonic') { return { msg: 'Impulsion ultrasonique envoyée : les serpents reculent !', sfx: 'hiss', say: 'Noot ?!' }; }
+    if (id === 'biogen') {
+      if (nootHome) { S.robot.battery = clamp(S.robot.battery + 20, 0, 100); return { msg: 'Surplus bio-électrique transféré à Noot (+20 % batterie) !', sfx: 'pick', say: 'Noot !' }; }
+      Game.gain({ focus: 15 }); return { msg: 'Bio-générateur calibré (+15 concentration) !', sfx: 'pick' };
+    }
+    if (id === 'geo') { Game.gain({ health: 20, focus: 15 }); return { msg: 'Bain de vapeur géothermique relaxant (+20 santé, +15 concentration) !', sfx: 'pick' }; }
+    if (id === 'server') { Game.earn(35); return { msg: 'Calcul quantique optimisé : +35 crédits bonus !', sfx: 'cash' }; }
+    if (id === 'reactor') {
+      if (nootHome) { S.robot.battery = clamp(S.robot.battery + 35, 0, 100); return { msg: 'Cristal harmonisé : Noot gagne +35 % de batterie !', sfx: 'build', say: 'Noot noot !' }; }
+      Game.gain({ focus: 20 }); return { msg: 'Cristal harmonisé (+20 concentration) !', sfx: 'build' };
+    }
+    if (id === 'heart') { Game.gain({ health: 100, food: 100, water: 100, focus: 100 }); return { msg: "L'énergie de l'oasis te régénère complètement !", sfx: 'noot', say: 'NOOT NOOT !' }; }
+    return null;
+  },
   toggle(id) {
     if (Game.why.toggle(id)) return false;
     S.off = S.off.includes(id) ? S.off.filter(o => o !== id) : [...S.off, id];
@@ -94,11 +222,11 @@ const Game = {
   why: {
     act: () => S.acted ? 'Ton action du jour est déjà faite.' : null,
     expedition(zone) {
-      const z = ZONES[zone];
+      const z = ZONES[zone], urgent = zone === 'springs' && (S.me.starve != null || S.me.food <= 0 || S.me.water <= 0);
       if (S.car < z.tier) return `Voiture de niveau ${z.tier} requise.`;
-      if (S.acted) return Game.why.act();
-      if (Game.today().type === 'storm') return 'Tempête de sable : sortie impossible.';
-      if (S.me.focus < 10) return 'Il faut 10 de concentration. Repose-toi.';
+      if (S.acted && !urgent) return Game.why.act();
+      if (Game.today().type === 'storm' && !urgent) return 'Tempête de sable : sortie impossible.';
+      if (S.me.focus < 10 && !urgent) return 'Il faut 10 de concentration. Repose-toi.';
       // La zone de ravitaillement reste ouverte sans provisions, sinon la partie serait bloquée.
       if (zone !== 'springs' && (S.res.water < z.cost || S.res.food < z.cost)) return `Il faut ${z.cost} eau et ${z.cost} nourriture pour partir.`;
       return null;
@@ -106,13 +234,22 @@ const Game = {
     install(id) {
       const m = MACHINES[id];
       if (Game.has(id)) return 'Déjà installée.';
+      if (Game.isBuilding(id)) return 'En cours de construction.';
       if (m.level > Game.campLevel()) return `Camp de niveau ${m.level} requis.`;
       if (S.credits < m.cost) return `Il manque ${m.cost - S.credits} crédits.`;
-      if (S.acted) return Game.why.act();
       if (S.me.focus < m.focus) return `Il faut ${m.focus} de concentration. Repose-toi.`;
       return null;
     },
     toggle(id) {
+      const m = MACHINES[id];
+      if (m.power) {
+        if (!m.fuel) return null;
+        if (S.off.includes(id) && !Game.hasFuel(id)) {
+          const need = Object.entries(m.fuel).map(([k, n]) => `${n} ${ITEMS[k].name.toLowerCase()}`).join(', ');
+          return `Il faut ${need} en réserve.`;
+        }
+        return null;
+      }
       if (S.off.includes(id)) return Game.demand() >= Game.supply() ? "Pas assez d'énergie." : null;
       return id === 'sonic' && S.acted && !Game.blackout() ? "La balise reste allumée jusqu'à demain." : null;
     },
@@ -124,19 +261,31 @@ const Game = {
     robot() {
       const r = S.robot;
       if (r.mission) return 'Noot est en mission.';
+      if (r.recover > 0) return `Noot récupère sur son socle (${Math.ceil(r.recover)} s).`;
       if (r.broken) return 'Noot est en panne.';
       return r.acted ? "Noot a déjà fait son action aujourd'hui." : null;
     },
-    mission(id) {
+    mission(idx) {
       const r = Game.why.robot();
       if (r) return r;
       if (Game.today().type === 'storm') return 'Tempête de sable : sortie impossible.';
-      const b = ROBOT_MISSIONS[id].battery;
-      return S.robot.battery < b ? `Il faut ${b} % de batterie.` : null;
+      const m = Game.missionOffer(idx);
+      if (!m) return 'Mission indisponible.';
+      return S.robot.battery < m.battery ? `Il faut ${m.battery} % de batterie.` : null;
     },
     charge: () => Game.why.robot() || (S.robot.battery >= 100 ? 'Batterie pleine.' : null),
+    healRobot() {
+      const r = S.robot;
+      if (r.mission) return 'Noot est en mission.';
+      if (r.recover > 0) return `Noot récupère sur son socle (${Math.ceil(r.recover)} s).`;
+      if (r.health >= 100 && !r.broken) return 'Coque de Noot déjà en parfait état.';
+      if (S.credits < NOOT_HEAL_COST) return `Il manque ${NOOT_HEAL_COST - S.credits} crédits.`;
+      if (S.me.focus < NOOT_HEAL_FOCUS) return `Il faut ${NOOT_HEAL_FOCUS} de concentration. Repose-toi.`;
+      return null;
+    },
     feed() {
       if (S.robot.mission) return 'Noot est en mission.';
+      if (S.robot.recover > 0) return `Noot récupère sur son socle (${Math.ceil(S.robot.recover)} s).`;
       if (S.robot.battery >= 100) return 'Batterie pleine.';
       return S.res.food < 1 ? 'Aucune nourriture en réserve.' : null;
     },
@@ -144,6 +293,16 @@ const Game = {
       const i = SHOP[id];
       if ((i.gear && S.gear[i.gear]) || (i.up && S.up[i.up])) return 'Déjà acheté.';
       return S.credits < i.cost ? `Il manque ${i.cost - S.credits} crédits.` : null;
+    },
+    outfit(id) {
+      const o = OUTFITS[id];
+      if (!o || S.style.owned.includes(id)) return null;
+      return S.credits < o.cost ? `Il manque ${o.cost - S.credits} crédits.` : null;
+    },
+    nootSkin(id) {
+      const o = NOOT_SKINS[id];
+      if (!o || S.nootStyle.owned.includes(id)) return null;
+      return S.credits < o.cost ? `Il manque ${o.cost - S.credits} crédits.` : null;
     },
     use(id) {
       const i = ITEMS[id];
@@ -158,9 +317,9 @@ const Game = {
     if (Game.why.expedition(zone)) return false;
     const c = ZONES[zone].cost;
     if (S.res.water >= c && S.res.food >= c) { S.res.water -= c; S.res.food -= c; }
-    else { S.me.water = Math.max(5, S.me.water - 15); S.me.food = Math.max(5, S.me.food - 10); }
+    else { S.me.water = Math.max(0, S.me.water - 15); S.me.food = Math.max(0, S.me.food - 10); }
     if (kit && S.res.kit > 0) S.res.kit--; else kit = false;
-    S.me.focus -= 10;
+    S.me.focus = Math.max(0, S.me.focus - 10);
     S.out = { zone, kit, bites: 0, snakes: Game.snakesIn(zone) };
     S.acted = true;
     return true;
@@ -191,18 +350,36 @@ const Game = {
   },
   install(id) {
     if (Game.why.install(id)) return false;
+    const m = MACHINES[id], total = Game.buildTime(id);
+    S.credits -= m.cost; S.me.focus -= m.focus;
+    S.building[id] = { left: total, total };
+    return true;
+  },
+  completeBuild(id) {
+    if (!S.building[id]) return false;
+    delete S.building[id];
+    if (Game.has(id)) return false;
     const m = MACHINES[id];
-    S.credits -= m.cost; S.me.focus -= m.focus; S.acted = true; S.hour = DAY_END;
-    const full = !m.power && Game.demand() >= Game.supply();
+    const full = !m.power ? Game.demand() >= Game.supply() : (m.fuel && !Game.hasFuel(id));
     S.machines.push(id);
-    if (full) S.off.push(id); // pas assez d'énergie : livrée éteinte
+    if (full) S.off.push(id); // pas assez d'énergie ou de carburant : livrée éteinte
     Game.track('machine');
     return true;
+  },
+  tickBuilding(dt) {
+    const done = [];
+    for (const [id, b] of Object.entries(S.building || {})) {
+      b.left = Math.max(0, b.left - dt);
+      if (b.left <= 0 && Game.completeBuild(id)) done.push(id);
+    }
+    return done;
   },
   repair() {
     if (Game.why.repair()) return false;
     S.me.focus -= 30; S.acted = true; S.hour = DAY_END;
     S.robot.broken = false;
+    S.robot.recover = 0;
+    S.robot.health = 100;
     S.robot.battery = Math.max(S.robot.battery, 40);
     return true;
   },
@@ -217,29 +394,93 @@ const Game = {
   },
 
   // --- Actions du robot ---
-  missionIds: () => Object.keys(ROBOT_MISSIONS).filter(id => !ROBOT_MISSIONS[id].far || S.car > 0),
-  missionDays: id => Math.max(1, ROBOT_MISSIONS[id].days - (S.up.speed1 ? 1 : 0) - (S.up.speed2 ? 1 : 0)),
-  missionLoot: id => Math.ceil(ROBOT_MISSIONS[id].n * (S.up.belly ? 1.5 : 1)),
-  sendRobot(id) {
-    if (Game.why.mission(id)) return false;
-    const m = ROBOT_MISSIONS[id];
+  rollRobotMissions() {
+    const prev = (S.robot.offers || []).map(o => o.id);
+    const avail = NOOT_MISSION_POOL.filter(m => m.tier <= S.car);
+    const fresh = avail.filter(m => !prev.includes(m.id)).sort(() => Math.random() - .5);
+    const rest = avail.filter(m => prev.includes(m.id)).sort(() => Math.random() - .5);
+    S.robot.offers = [...fresh, ...rest].slice(0, 3).map(m => {
+      const loot = {};
+      for (const [k, n] of Object.entries(m.loot)) {
+        loot[k] = k === 'credits' ? Math.round(n * rnd(.9, 1.2) / 5) * 5 : Math.max(1, n + (Math.random() < .3 ? 1 : 0));
+      }
+      return { ...m, loot };
+    });
+  },
+  missionOffer(idx) {
+    if (typeof idx === 'object' && idx) return idx;
+    const offers = S.robot.offers || [];
+    if (offers[+idx]) return offers[+idx];
+    return offers.find(o => o.id === idx) || ROBOT_MISSIONS[idx] || null;
+  },
+  missionIds: () => (S.robot.offers || []).map((_, i) => String(i)),
+  missionDays(m) {
+    const o = Game.missionOffer(m);
+    return o ? Math.max(1, o.days - (S.up.speed1 ? 1 : 0) - (S.up.speed2 ? 1 : 0)) : 1;
+  },
+  missionSuccess(m) {
+    const o = Game.missionOffer(m);
+    if (!o) return 50;
+    const wPen = { clear: 0, rain: -3, heat: -5, wind: -10, storm: -20 }[Game.today().type] || 0;
+    const hpPen = -Math.round((100 - S.robot.health) * .35);
+    const armBon = S.up.armor ? 12 : 0;
+    return clamp(Math.round((o.base ?? 75) + hpPen + armBon + wPen), 20, 98);
+  },
+  missionLootList(m, scale = 1) {
+    const o = Game.missionOffer(m), mult = (S.up.belly ? 1.5 : 1) * scale;
+    const names = { water: 'eau', food: 'nourriture', plant: 'aloès', sage: 'sauge rouge', lotus: 'lotus', pepper: 'piment', melon: 'melon', star: 'fruit étoile', gem: 'pierres', credits: 'crédits', kit: 'guêtre' };
+    return Object.entries(o?.loot || {}).map(([k, n]) => {
+      const q = k === 'credits' ? Math.round(n * mult / 5) * 5 : Math.max(scale < 1 ? 0 : 1, Math.round(n * mult));
+      return [k, q, `${q} ${names[k] || k}`];
+    }).filter(([, q]) => q > 0);
+  },
+  sendRobot(idx) {
+    if (Game.why.mission(idx)) return false;
+    const m = Game.missionOffer(idx);
     S.robot.battery -= m.battery;
     S.robot.acted = true;
-    const zone = m.zone || Object.keys(ZONES).find(z => ZONES[z].tier === S.car);
-    S.robot.mission = { id, zone, start: S.day * 24 + S.hour, end: (S.day + Game.missionDays(id)) * 24 + DAY_START };
+    const rate = Game.missionSuccess(m);
+    S.robot.mission = {
+      id: m.id, name: m.name, zone: m.zone, icon: m.icon, loot: { ...m.loot }, rate,
+      start: S.day * 24 + S.hour, end: (S.day + Game.missionDays(m)) * 24 + DAY_START,
+    };
     return true;
   },
   chargeRobot() {
     if (Game.why.charge()) return false;
     S.robot.acted = true;
     S.robot.battery = clamp(S.robot.battery + 60, 0, 100);
+    S.robot.health = clamp(S.robot.health + 5, 0, 100);
+    return true;
+  },
+  healRobot() {
+    if (Game.why.healRobot()) return false;
+    S.credits -= NOOT_HEAL_COST;
+    S.me.focus -= NOOT_HEAL_FOCUS;
+    S.robot.broken = false;
+    S.robot.health = clamp(S.robot.health + 45, 0, 100);
     return true;
   },
   feedRobot() {
     if (Game.why.feed()) return false;
     S.res.food--;
     S.robot.battery = clamp(S.robot.battery + 30, 0, 100);
+    S.robot.health = clamp(S.robot.health + 5, 0, 100);
     return true;
+  },
+  tickRobot(dt) { // récupération progressive de Noot sur son socle après un K.O.
+    const r = S?.robot;
+    if (!r || r.recover <= 0) return false;
+    r.recover = Math.max(0, r.recover - dt);
+    r.health = Math.round((1 - r.recover / NOOT_RECOVER_SECONDS) * 100);
+    if (r.recover <= 0) {
+      r.recover = 0;
+      r.health = 100;
+      r.broken = false;
+      r.acted = false;
+      return true;
+    }
+    return false;
   },
   missionHours: () => S.robot.mission ? Math.max(0, S.robot.mission.end - S.day * 24 - S.hour) : 0,
   missionTrip() { // 0 = au camp, 1 = sur zone
@@ -257,6 +498,38 @@ const Game = {
     if (i.up) S.up[i.up] = true;
     if (i.car) S.car = i.car;
     return true;
+  },
+  buyOutfit(id) {
+    const o = OUTFITS[id];
+    if (!o) return false;
+    if (S.style.owned.includes(id)) { S.style.outfit = id; return 'equip'; }
+    if (Game.why.outfit(id)) return false;
+    S.credits -= o.cost;
+    S.style.owned.push(id);
+    S.style.outfit = id;
+    return 'buy';
+  },
+  setStyle(part, val) {
+    if (part === 'skin' && SKINS[+val]) S.style.skin = +val;
+    else if (part === 'scarf' && SCARVES[+val]) S.style.scarf = +val;
+    else if (part === 'visor' && VISORS[+val]) S.style.visor = +val;
+    else if (part === 'hat' && HATS[val]) S.style.hat = val;
+  },
+  buyNootSkin(id) {
+    const o = NOOT_SKINS[id];
+    if (!o) return false;
+    if (S.nootStyle.owned.includes(id)) { S.nootStyle.skin = id; return 'equip'; }
+    if (Game.why.nootSkin(id)) return false;
+    S.credits -= o.cost;
+    S.nootStyle.owned.push(id);
+    S.nootStyle.skin = id;
+    return 'buy';
+  },
+  setNootStyle(part, val) {
+    if (part === 'body' && NOOT_BODIES[+val]) S.nootStyle.body = +val;
+    else if (part === 'beak' && NOOT_BEAKS[+val]) S.nootStyle.beak = +val;
+    else if (part === 'led' && NOOT_LEDS[+val]) S.nootStyle.led = +val;
+    else if (part === 'acc' && NOOT_ACC[val]) S.nootStyle.acc = val;
   },
   sellGems(id) {
     const n = S.gems[id] * GEMS[id].price;
@@ -277,10 +550,22 @@ const Game = {
     const r = [], me = S.me, bot = S.robot, rested = !S.acted, type = Game.today().type;
 
     // production de la journée, avant le repas du soir
-    if (Game.blackout()) r.push(['energy', "Panne de courant : aucune machine n'a tourné.", 'bad']);
-    else for (const id of S.machines) if (Game.running(id)) for (const [k, n] of Object.entries(MACHINES[id].daily || {})) {
-      Game.add(k, n);
-      r.push([k === 'credits' ? 'credit' : k, `${MACHINES[id].name} : +${n}`, 'good']);
+    const powered = !Game.blackout();
+    const activeFuel = S.machines.filter(id => MACHINES[id].fuel && Game.powerOf(id) > 0);
+    const activeMachines = S.machines.filter(id => !MACHINES[id].power && !S.off.includes(id));
+    if (!powered) r.push(['energy', "Panne de courant : aucune machine n'a tourné.", 'bad']);
+    else {
+      for (const id of activeFuel) {
+        const m = MACHINES[id];
+        for (const [k, n] of Object.entries(m.fuel)) {
+          S.res[k] = Math.max(0, S.res[k] - n);
+          r.push([k, `${m.name} : -${n} ${ITEMS[k].name.toLowerCase()}`]);
+        }
+      }
+      for (const id of activeMachines) for (const [k, n] of Object.entries(MACHINES[id].daily || {})) {
+        Game.add(k, n);
+        r.push([k === 'credits' ? 'credit' : k, `${MACHINES[id].name} : +${n}`, 'good']);
+      }
     }
     if (type === 'rain') { S.res.water += 4; r.push(['rain', 'Eau de pluie : +4', 'good']); }
     if (S.up.sun) bot.battery = clamp(bot.battery + WEATHER[type].robot, 0, 100);
@@ -298,30 +583,80 @@ const Game = {
     while (me.food <= 100 - MEAL && S.res.food > 0) { S.res.food--; ate++; me.food += MEAL; }
     while (me.water <= 100 - MEAL && S.res.water > 0) { S.res.water--; drank++; me.water += MEAL; }
     if (ate || drank) r.push(['food', `Repas du soir : ${ate} nourriture, ${drank} eau.`]);
-    if (me.food <= 0) { Game.hurt(20, 'Tu es mort de faim.'); r.push(['food', 'Tu meurs de faim !', 'bad']); }
-    if (me.water <= 0) { Game.hurt(30, 'Tu es mort de soif.'); r.push(['water', 'Tu es déshydraté !', 'bad']); }
+    if (me.food > 0 && me.water > 0) me.starve = null;
+    else {
+      if (me.starve == null) me.starve = STARVE_TIMER;
+      r.push([me.water <= 0 ? 'water' : 'food', `Urgence : tu as ${Math.ceil(me.starve)} s pour ${me.food <= 0 && me.water <= 0 ? 'manger et boire' : me.water <= 0 ? 'boire' : 'manger'} !`, 'bad']);
+    }
     if (!me.poisons.venom && me.food > 40 && me.water > 40) Game.gain({ health: 10 });
     if (S.over) return r;
 
-    S.day++; S.hour = DAY_START; S.acted = false; S.casino.plays = 0; me.fast = false;
+    S.day++; S.hour = DAY_START; S.acted = false; S.casino.plays = 0; me.fast = false; S.mActed = {};
+    // Les constructions en cours se terminent en passant au jour suivant
+    const builtIds = Object.keys(S.building || {});
+    for (const id of builtIds) {
+      if (Game.completeBuild(id)) {
+        r.push(['build', `${MACHINES[id].name} : construction terminée !`, 'good']);
+        if (id === 'heart') S.won = true;
+      }
+    }
     S.weather.shift(); S.weather.push(Game.nextWeather());
+    Game.ensureClearIfStarving();
     Game.newSnakes();
 
     const storm = Game.today().type === 'storm';
     if (bot.mission) {
       const m = bot.mission;
-      if (Math.random() < (storm ? .25 : .05) * (S.up.armor ? .5 : 1)) m.damaged = true;
-      if (storm) { m.end += 24; r.push(['robot', 'La tempête retarde Noot d\'un jour.', 'bad']); }
-      if (Game.missionHours() <= 0) {
-        const n = Math.ceil(Game.missionLoot(m.id) * (m.damaged ? .5 : 1)), gems = m.id === 'gems' || m.id === 'far';
-        if (gems) for (let i = 0; i < n; i++) Game.addGem(Game.randomGem(m.zone));
-        else { Game.add(m.id, n); Game.track(m.id, n); }
-        Game.track('robot');
-        r.push(['robot', `Noot est rentré avec ${n} ${gems ? 'pierres' : m.id === 'water' ? "rations d'eau" : 'rations de nourriture'}.`, 'good']);
-        if (m.damaged) { bot.broken = true; r.push(['robot', 'Il est en panne : il faut le réparer.', 'bad']); }
-        bot.mission = null;
+      const tier = ZONES[m.zone]?.tier || 0;
+      const risk = clamp((.32 + tier * .12 + (storm ? .25 : 0)) * (S.up.armor ? .65 : 1), .1, .85);
+      if (Math.random() < risk) {
+        const rawDmg = irnd(18 + tier * 6, 34 + tier * 8) + (storm ? 10 : 0);
+        const dmg = Math.max(8, Math.round(rawDmg * (S.up.armor ? .5 : 1)));
+        bot.health = clamp(bot.health - dmg, 0, 100);
+        if (bot.health <= 0) {
+          bot.mission = null;
+          bot.health = 0;
+          bot.recover = NOOT_RECOVER_SECONDS;
+          bot.acted = false;
+          Game.rollRobotMissions();
+          r.push(['robot', "Noot a perdu toute sa vie en mission ! Il est rentré d'urgence sur son socle pour récupérer.", 'bad']);
+        } else {
+          r.push(['robot', `Noot s'est blessé en mission (-${dmg} vie, ${bot.health} % restants).`, 'bad']);
+        }
       }
-    } else if (!bot.broken) bot.battery = clamp(bot.battery + 10, 0, 100);
+      if (bot.mission) {
+        if (storm) { m.end += 24; r.push(['robot', "La tempête retarde Noot d'un jour.", 'bad']); }
+        if (Game.missionHours() <= 0) {
+          const rate = m.rate ?? 80;
+          const ok = Math.random() * 100 < rate;
+          const ref = m.loot ? m : ROBOT_MISSIONS[m.id] || { name: 'Mission', loot: { water: 3 } };
+          const items = Game.missionLootList(ref, ok ? 1 : .35);
+          for (const [k, q] of items) {
+            if (k === 'gem') for (let i = 0; i < q; i++) Game.addGem(Game.randomGem(m.zone || 'stones'));
+            else { Game.add(k, q); Game.track(k, q); }
+          }
+          const txt = items.map(([,, label]) => label).join(', ');
+          if (ok) {
+            Game.track('robot');
+            r.push(['robot', `Mission « ${m.name || ref.name} » réussie (${rate} %) : Noot rapporte ${txt || 'rien'}.`, 'good']);
+          } else {
+            r.push(['robot', `Mission « ${m.name || ref.name} » échouée (${rate} %) : ${txt ? `il ne sauve que ${txt}` : 'Noot rentre bredouille'}.`, 'bad']);
+          }
+          bot.mission = null;
+          Game.rollRobotMissions();
+        }
+      }
+    } else if (bot.recover > 0) {
+      bot.recover = 0;
+      bot.health = 100;
+      bot.broken = false;
+      Game.rollRobotMissions();
+      r.push(['robot', 'Noot a fini de récupérer sur son socle et est prêt !', 'good']);
+    } else if (!bot.broken) {
+      bot.battery = clamp(bot.battery + 10, 0, 100);
+      if (bot.health < 100) bot.health = clamp(bot.health + 25, 0, 100);
+      Game.rollRobotMissions();
+    }
     bot.acted = !!bot.mission;
 
     if ((S.day - 1) % 7 === 0) {

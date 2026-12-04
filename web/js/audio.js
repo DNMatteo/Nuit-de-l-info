@@ -1,6 +1,6 @@
-// Sons synthétisés : aucun fichier audio à charger.
+// Effets sonores : vrai "NOOT NOOT" de Pingu + sons synthétisés légers.
 const Sfx = {
-  ctx: null, muted: false,
+  ctx: null, muted: false, nootClip: null,
   audio() { const a = Sfx.ctx ??= new AudioContext(); if (a.state === 'suspended') a.resume(); return a; },
   tone(type, f0, f1, at, len, vol = .15, filter = 0) {
     if (Sfx.muted) return;
@@ -15,7 +15,27 @@ const Sfx = {
       o.start(t); o.stop(t + len + .05);
     } catch { /* audio indisponible */ }
   },
-  noot() { for (const [at, len] of [[0, .2], [.27, .42]]) { Sfx.tone('sawtooth', 290, 345, at, len, .5, 720); Sfx.tone('square', 292, 340, at, len, .25, 1250); } },
+  nootSynth() {
+    for (const [at, len] of [[0, .2], [.27, .42]]) {
+      Sfx.tone('sawtooth', 290, 345, at, len, .5, 720);
+      Sfx.tone('square', 292, 340, at, len, .25, 1250);
+    }
+  },
+  noot() {
+    if (Sfx.muted) return;
+    try {
+      if (!Sfx.nootClip) {
+        Sfx.nootClip = new Audio('audio/noot.mp3');
+        Sfx.nootClip.preload = 'auto';
+      }
+      Sfx.nootClip.currentTime = 0;
+      Sfx.nootClip.volume = .9;
+      const p = Sfx.nootClip.play();
+      if (p) p.catch(() => Sfx.nootSynth());
+    } catch {
+      Sfx.nootSynth();
+    }
+  },
   pick() { Sfx.tone('sine', 520, 880, 0, .13); },
   cash() { Sfx.tone('triangle', 780, 780, 0, .09); Sfx.tone('triangle', 1170, 1170, .08, .2); },
   build() { [262, 330, 392, 523].forEach((f, i) => Sfx.tone('triangle', f, f, i * .1, .3)); },
@@ -24,52 +44,72 @@ const Sfx = {
   bad() { Sfx.tone('triangle', 260, 150, 0, .3); },
 };
 
-// Musique de fond jouée en direct : calme au camp, rythmée dans le désert.
-// Une mélodie = 4 mesures de 8 croches. Chiffre = degré de la gamme, point = silence.
+// Préchargement du cri de Pingu dès le chargement de la page.
+try {
+  Sfx.nootClip = new Audio('audio/noot.mp3');
+  Sfx.nootClip.preload = 'auto';
+} catch { /* audio indisponible */ }
+
+// Musique de fond : ambiance calme d'oasis au camp, rythme d'aventure dans le désert.
+// Crédits (CC BY 4.0) : "Desert City" & "Ibn Al-Noor" — Kevin MacLeod (incompetech.com)
 const Music = {
-  on: true, bus: null, next: 0, step: 0,
-  SCALE: [0, 1, 4, 5, 7, 8, 10, 12], // ré hijaz, en demi-tons
-  BASS: [0, 5, 1, 0],
-  CAMP: ['7.654...5.421.0.2.4.542.121.0...', '0.2.4.546.5.4...7.6.5.4.24210...'],
-  DESERT: ['00.12.1.4.210...44.56.5.45421.0.', '4.5.6.7.6.542...2.4.5.4.21.10...'],
-  DRUM: 'D.T.DDT.',
+  on: true, started: false, tracks: null, timer: null,
+
+  init() {
+    if (Music.tracks) return;
+    const make = (src, maxVol) => {
+      const el = new Audio(src);
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = 0;
+      return { el, maxVol };
+    };
+    Music.tracks = {
+      camp: make('audio/camp.mp3', .36),
+      desert: make('audio/desert.mp3', .32),
+    };
+  },
 
   start() {
-    if (Music.bus) return;
+    Music.started = true;
     try {
-      const a = Sfx.audio(), echo = a.createDelay(), back = a.createGain();
-      Music.bus = a.createGain(); Music.bus.gain.value = 1; Music.bus.connect(a.destination);
-      echo.delayTime.value = .42; back.gain.value = .3;
-      Music.bus.connect(echo); echo.connect(back); back.connect(echo); back.connect(a.destination);
-      setInterval(Music.tick, 100);
+      Music.init();
+      const key = World.scene === 'desert' ? 'desert' : 'camp';
+      if (Music.on && !Sfx.muted && !document.hidden) {
+        const t = Music.tracks[key];
+        t.el.volume = Math.max(t.el.volume, .05);
+        t.el.play().catch(() => {});
+      }
+      if (!Music.timer) {
+        Music.timer = setInterval(Music.sync, 80);
+        document.addEventListener('visibilitychange', Music.sync);
+      }
     } catch { /* audio indisponible */ }
   },
-  tick() {
-    const now = Sfx.ctx.currentTime;
-    if (!Music.on || Sfx.muted || document.hidden) { Music.next = 0; return; }
-    if (Music.next < now) Music.next = now + .05;
-    while (Music.next < now + .3) {
-      const desert = World.scene === 'desert';
-      Music.play(Music.step++, Music.next, desert);
-      Music.next += desert ? .27 : .37;
+
+  sync() {
+    if (!Music.tracks) return;
+    if (Sfx.muted && Sfx.nootClip && !Sfx.nootClip.paused) {
+      Sfx.nootClip.pause();
+      Sfx.nootClip.currentTime = 0;
     }
-  },
-  note(type, semi, at, len, vol, filter = 2000, slide = 1) {
-    const a = Sfx.ctx, o = a.createOscillator(), g = a.createGain(), f = a.createBiquadFilter(), hz = 146.83 * 2 ** (semi / 12);
-    o.type = type; o.frequency.setValueAtTime(hz, at); if (slide !== 1) o.frequency.exponentialRampToValueAtTime(hz * slide, at + len);
-    f.frequency.value = filter;
-    g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + .015); g.gain.exponentialRampToValueAtTime(.0001, at + len);
-    o.connect(f); f.connect(g); g.connect(Music.bus); o.start(at); o.stop(at + len + .05);
-  },
-  play(step, at, desert) {
-    const tunes = desert ? Music.DESERT : Music.CAMP, i = step % 32, bar = i >> 3, n = tunes[(step >> 6) % tunes.length][i];
-    if (n !== '.') { const semi = Music.SCALE[+n] + 12; Music.note('triangle', semi, at, 1, .16); Music.note('sawtooth', semi, at, .35, .05, 1400); }
-    if (i % 8 === 0) { Music.note('sine', Music.BASS[bar] - 12, at, 2.4, .22); if (!desert) Music.note('triangle', Music.BASS[bar] + 7, at, 2.8, .05, 700); }
-    if (!desert && S.machines.length > 4 && i % 8 === 4) Music.note('sine', Music.BASS[bar] + 31, at, 1.4, .05); // l'oasis enrichit la musique
-    if (desert) {
-      const d = Music.DRUM[i % 8];
-      if (d === 'D') Music.note('sine', -5, at, .22, .4, 2000, .5);
-      if (d === 'T') Music.note('square', 38, at, .05, .05, 3500, .6);
+    const active = Music.started && Music.on && !Sfx.muted && !document.hidden;
+    const want = World.scene === 'desert' ? 'desert' : 'camp';
+    const step = active ? .025 : .09; // fondu enchaîné doux entre scènes, coupure rapide si muet
+
+    for (const [key, t] of Object.entries(Music.tracks)) {
+      const target = active && key === want ? t.maxVol : 0;
+      if (target > 0 && t.el.paused) {
+        t.el.play().catch(() => {});
+      }
+      if (Math.abs(t.el.volume - target) <= step) {
+        t.el.volume = target;
+      } else {
+        t.el.volume = Math.max(0, Math.min(1, t.el.volume + (t.el.volume < target ? step : -step)));
+      }
+      if (target === 0 && t.el.volume === 0 && !t.el.paused) {
+        t.el.pause();
+      }
     }
   },
 };

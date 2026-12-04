@@ -6,14 +6,15 @@ const World = {
   cv: null, c: null, scene: 'camp', w: 1600, h: 1100, t: 0, hour: DAY_START,
   cam: { x: 800, y: 500, s: 1, vw: 1, vh: 1 },
   me: { x: 800, y: 480, dir: 0, walk: 0 },
-  bot: { x: 850, y: 490, dir: 0, walk: 0, trail: [], leaving: null },
-  keys: {}, path: [], wantTo: null, solids: [], props: [], nodes: [], snakes: [], shots: [], floats: [],
-  ground: null, bubble: null, run: null, invuln: 0, shake: 0, snap: true,
+  bot: { x: 850, y: 490, dir: 0, walk: 0, path: [], repath: 0, following: false, leaving: null },
+  keys: {}, mouse: { sx: 0, sy: 0, seen: false }, path: [], wantTo: null, solids: [], props: [], nodes: [], snakes: [], shots: [], floats: [],
+  ground: null, bubble: null, run: null, invuln: 0, shake: 0, snap: true, roof: 0,
 
   init(cv) {
     World.cv = cv; World.c = cv.getContext('2d');
     const size = () => { const d = Math.min(devicePixelRatio || 1, 1.5); cv.width = innerWidth * d; cv.height = innerHeight * d; };
     addEventListener('resize', size); size();
+    addEventListener('pointermove', e => { World.mouse.sx = e.clientX; World.mouse.sy = e.clientY; World.mouse.seen = true; });
     cv.addEventListener('pointerdown', e => {
       if (UI.blocked()) return;
       const { cam, me } = World;
@@ -26,27 +27,63 @@ const World = {
   },
 
   // --- Collisions et chemins ---
-  blocked(x, y, p = 12) {
-    if (x < 30 || y < 50 || x > World.w - 30 || y > World.h - 20) return true;
+  blocked(x, y, p = 10) {
+    if (x < 28 || y < 48 || x > World.w - 28 || y > World.h - 18) return true;
     return World.solids.some(s => s.r
       ? (x - s.x) ** 2 + ((y - s.y) * 1.5) ** 2 < (s.r + p) ** 2
       : x > s.x - p && x < s.x + s.w + p && y > s.y - p && y < s.y + s.h + p);
   },
-  move(e, dx, dy) {
-    let moved = false;
-    if (dx && !World.blocked(e.x + dx, e.y)) { e.x += dx; moved = true; }
-    if (dy && !World.blocked(e.x, e.y + dy)) { e.y += dy; moved = true; }
-    return moved;
+  resolve(e, p = 10) { // repousse hors des obstacles : glisse le long des murs et évite tout blocage
+    for (let pass = 0; pass < 3; pass++) {
+      e.x = clamp(e.x, 28, World.w - 28);
+      e.y = clamp(e.y, 48, World.h - 18);
+      for (const s of World.solids) {
+        if (s.r) {
+          const ux = e.x - s.x, uy = (e.y - s.y) * 1.5, d = Math.hypot(ux, uy), min = s.r + p;
+          if (d < min) {
+            if (d < .001) e.y += min / 1.5;
+            else { const k = (min - d) / d; e.x += ux * k; e.y += uy * k / 1.5; }
+          }
+        } else {
+          const cx = clamp(e.x, s.x, s.x + s.w), cy = clamp(e.y, s.y, s.y + s.h);
+          const dx = e.x - cx, dy = e.y - cy, d = Math.hypot(dx, dy);
+          if (d < p) {
+            if (d > .001) { const k = (p - d) / d; e.x += dx * k; e.y += dy * k; }
+            else {
+              const dl = e.x - s.x, dr = s.x + s.w - e.x, dt = e.y - s.y, db = s.y + s.h - e.y;
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) e.x = s.x - p; else if (m === dr) e.x = s.x + s.w + p;
+              else if (m === dt) e.y = s.y - p; else e.y = s.y + s.h + p;
+            }
+          }
+        }
+      }
+    }
   },
-  clearLine(ax, ay, bx, by) {
+  move(e, dx, dy) {
+    const ox = e.x, oy = e.y;
+    e.x += dx; e.y += dy;
+    World.resolve(e, 10);
+    return Math.hypot(e.x - ox, e.y - oy) > .05;
+  },
+  clearLine(ax, ay, bx, by, p = 11) {
     const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 10);
-    for (let i = 1; i <= n; i++) if (World.blocked(ax + (bx - ax) * i / n, ay + (by - ay) * i / n, 14)) return false;
+    for (let i = 1; i <= n; i++) if (World.blocked(ax + (bx - ax) * i / n, ay + (by - ay) * i / n, p)) return false;
     return true;
   },
   findPath(ax, ay, bx, by) { // parcours en largeur, puis lissage en lignes droites
     const C = 32, nx = Math.ceil(World.w / C), ny = Math.ceil(World.h / C), from = new Int32Array(nx * ny).fill(-1);
     const mid = i => ({ x: (i % nx + .5) * C, y: ((i / nx | 0) + .5) * C });
-    const start = clamp(ay / C | 0, 0, ny - 1) * nx + clamp(ax / C | 0, 0, nx - 1), queue = [start];
+    let start = clamp(ay / C | 0, 0, ny - 1) * nx + clamp(ax / C | 0, 0, nx - 1);
+    if (World.blocked(mid(start).x, mid(start).y, 11)) {
+      let bestS = start, bestSD = Infinity;
+      for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
+        const cx = clamp((ax / C | 0) + ox, 0, nx - 1), cy = clamp((ay / C | 0) + oy, 0, ny - 1), idx = cy * nx + cx, m = mid(idx);
+        if (!World.blocked(m.x, m.y, 11)) { const d = Math.hypot(m.x - ax, m.y - ay); if (d < bestSD) { bestSD = d; bestS = idx; } }
+      }
+      start = bestS;
+    }
+    const queue = [start];
     from[start] = start;
     let best = start, bestD = Infinity;
     for (let k = 0; k < queue.length; k++) {
@@ -55,12 +92,12 @@ const World = {
       for (const j of [x > 0 ? i - 1 : -1, x < nx - 1 ? i + 1 : -1, i - nx, i + nx]) {
         if (j < 0 || j >= nx * ny || from[j] >= 0) continue;
         const m = mid(j);
-        if (!World.blocked(m.x, m.y, 14)) { from[j] = i; queue.push(j); }
+        if (!World.blocked(m.x, m.y, 11)) { from[j] = i; queue.push(j); }
       }
     }
     const raw = [], out = [];
     for (let i = best; i !== start; i = from[i]) raw.unshift(mid(i));
-    if (!World.blocked(bx, by) && bestD < C) raw.push({ x: bx, y: by });
+    if (!World.blocked(bx, by, 10) && bestD < C * 1.5) raw.push({ x: bx, y: by });
     let cur = { x: ax, y: ay };
     while (raw.length) {
       let k = raw.length - 1;
@@ -72,20 +109,28 @@ const World = {
 
   // --- Campement ---
   newCanvas(w, h) { const g = document.createElement('canvas'); g.width = w; g.height = h; return g; },
+  inTent() {
+    if (World.scene !== 'camp') return false;
+    const { x, y, w, h } = TENT, { me } = World;
+    return me.x > x && me.x < x + w && me.y > y && me.y < y + h - 4;
+  },
   enterCamp() {
     Object.assign(World, { scene: 'camp', w: 1600, h: 1100, run: null, nodes: [], snakes: [], shots: [], floats: [], path: [], wantTo: null, hour: S.hour, snap: true, invuln: 0, shake: 0 });
     Object.assign(World.me, { x: 800, y: 480, dir: 0 });
-    Object.assign(World.bot, { leaving: null, trail: [] }, S.robot.broken ? { x: 960, y: 405 } : { x: 850, y: 490 });
+    Object.assign(World.bot, { leaving: null, path: [], repath: 0, following: false }, (S.robot.broken || S.robot.recover > 0) ? { x: 970, y: 382, dir: 0, walk: 0 } : { x: 850, y: 490 });
+    World.roof = World.inTent() ? 0 : 1;
     World.buildCamp();
   },
   buildCamp() { // le sol verdit autour de chaque machine installée
     const { x, y, w, h, door } = TENT, r = seeded(42), g = World.newCanvas(World.w, World.h), c = g.getContext('2d'), n = S.machines.length;
+    const mRad = { pump: 68, heart: 52, greenhouse: 44, garden: 44, geo: 34, server: 34, biogen: 34, reactor: 34, condenser: 28, solar: 28, windmill: 18, weather: 18, sonic: 18 };
     World.solids = [
-      { x, y: y - 10, w, h: 60 }, { x, y, w: 14, h }, { x: x + w - 14, y, w: 14, h },
-      { x, y: y + h - 12, w: door[0] - x, h: 12 }, { x: door[1], y: y + h - 12, w: x + w - door[1], h: 12 },
-      { x: 800, y: 345, r: 58 }, { x: 625, y: 385, r: 38 }, { ...JEEP, r: 48 },
+      { x, y: y - 6, w, h: 46 }, { x, y, w: 12, h }, { x: x + w - 12, y, w: 12, h },
+      { x, y: y + h - 10, w: door[0] - x, h: 10 }, { x: door[1], y: y + h - 10, w: x + w - door[1], h: 10 },
+      { x: 740, y: 315, w: 120, h: 30 }, { x: 590, y: 355, w: 70, h: 40 }, { x: 581, y: 522, w: 48, h: 24 },
+      { x: JEEP.x - 50, y: JEEP.y - 30, w: 100, h: 30 },
     ];
-    for (const id of S.machines) World.solids.push({ x: MACHINES[id].pos[0], y: MACHINES[id].pos[1], r: id === 'pump' ? 84 : id === 'heart' ? 60 : 42 });
+    for (const id of S.machines) World.solids.push({ x: MACHINES[id].pos[0], y: MACHINES[id].pos[1], r: mRad[id] || 32 });
 
     Art.sand(c, World.w, World.h, ['#e6bd80', '#f1d09a', '#cb9a5d'], r);
     c.strokeStyle = 'rgba(190,135,80,.35)'; c.lineCap = 'round'; c.lineWidth = 46;
@@ -98,7 +143,7 @@ const World = {
     World.props = [];
     for (const [px, py, k] of [[180, 250, 1.3], [1440, 240, 1], [130, 900, 1], [1470, 930, 1.4]]) {
       World.props.push({ x: px, y: py, d: c => Art.rock(c, k) });
-      World.solids.push({ x: px, y: py, r: 32 * k });
+      World.solids.push({ x: px, y: py, r: 24 * k });
     }
     for (const s of spots) {
       for (let i = 0; i < s[2] * .5; i++) {
@@ -129,19 +174,19 @@ const World = {
   enterDesert() {
     const z = ZONES[S.out.zone], r = Math.random, w = 2600, h = 1900, home = { x: w / 2, y: h - 170 };
     Object.assign(World, { scene: 'desert', w, h, home, hour: DAY_START, path: [], wantTo: null, props: [], nodes: [], snakes: [], shots: [], floats: [], snap: true, invuln: 0,
-      run: { time: 0, bag: [], used: 0, met: false, warned: false }, solids: [{ ...home, r: 48 }] });
-    Object.assign(World.me, { x: home.x, y: home.y + 50, dir: 1 });
+      run: { time: 0, bag: [], used: 0, met: false, warned: false }, solids: [{ x: home.x - 50, y: home.y - 30, w: 100, h: 30 }] });
+    Object.assign(World.me, { x: home.x, y: home.y + 42, dir: 1 });
     const place = (minDist, gap) => { // position libre, à minDist au moins de la jeep
       let p;
       for (let i = 0; i < 200; i++) {
         p = { x: 100 + r() * (w - 200), y: 110 + r() * (h - 200) };
-        if (Math.hypot(p.x - home.x, p.y - home.y) > minDist && !World.solids.some(s => Math.hypot(s.x - p.x, s.y - p.y) < s.r + gap)) break;
+        if (Math.hypot(p.x - home.x, p.y - home.y) > minDist && !World.solids.some(s => Math.hypot((s.x + (s.w || 0) / 2) - p.x, (s.y + (s.h || 0) / 2) - p.y) < (s.r || 50) + gap)) break;
       }
       return p;
     };
     for (let i = 0; i < 34; i++) {
       const p = place(200, 90), k = .7 + r() * 1.5, col = z.rock;
-      World.solids.push({ ...p, r: 32 * k }); World.props.push({ ...p, d: c => Art.rock(c, k, col) });
+      World.solids.push({ ...p, r: 24 * k }); World.props.push({ ...p, d: c => Art.rock(c, k, col) });
     }
     for (const type in z.nodes) for (let i = 0; i < z.nodes[type]; i++) {
       const n = { ...place(260, 60), type, left: NODES[type].charges, prog: 0 };
@@ -152,7 +197,7 @@ const World = {
     for (const type of S.out.snakes) World.snakes.push({ ...place(480, 30), type, mode: 'wander', a: r() * TAU, timer: 0, trail: [] });
     const m = S.robot.mission;
     World.botHere = !!m && m.zone === S.out.zone;
-    if (World.botHere) Object.assign(World.bot, place(420, 40), { leaving: null, trail: [], a: 0 });
+    if (World.botHere) Object.assign(World.bot, place(420, 40), { leaving: null, path: [], repath: 0, following: false, a: 0 });
     World.ground = World.newCanvas(w, h);
     Art.sand(World.ground.getContext('2d'), w, h, z.sand, seeded(1 + (r() * 1e6 | 0)));
   },
@@ -160,13 +205,27 @@ const World = {
   // --- Interactions ---
   targets() {
     if (World.scene === 'desert') return [{ id: 'home', ...World.home, r: 105, label: 'Rentrer au camp' }];
-    const l = [
-      { id: 'computer', x: 800, y: 345, r: 105, label: "Utiliser l'ordinateur" },
-      { id: 'bed', x: 625, y: 385, r: 90, label: S.acted ? 'Dormir' : 'Se reposer' },
-      { id: 'jeep', ...JEEP, r: 105, label: 'Partir en expédition' },
-    ];
-    if (!S.robot.mission) l.push({ id: 'dock', x: 970, y: 395, r: 75, label: S.robot.broken ? 'Réparer Noot' : "S'occuper de Noot" });
-    for (const id of Game.machineIds()) if (!Game.has(id)) l.push({ id: 'm:' + id, x: MACHINES[id].pos[0], y: MACHINES[id].pos[1], r: 85, label: MACHINES[id].name });
+    const l = [{ id: 'jeep', ...JEEP, r: 105, label: 'Partir en expédition' }];
+    if (World.inTent()) {
+      const dockLabel = S.robot.mission
+        ? 'Socle de Noot (en mission)'
+        : S.robot.recover > 0
+          ? `Socle de Noot (${Math.ceil(S.robot.recover)} s)`
+          : S.robot.broken ? 'Réparer Noot' : 'Socle de Noot';
+      l.push(
+        { id: 'computer', x: 800, y: 345, r: 105, label: "Utiliser l'ordinateur" },
+        { id: 'bed', x: 625, y: 385, r: 90, label: S.acted ? 'Dormir' : 'Se reposer' },
+        { id: 'wardrobe', x: 605, y: 540, r: 80, label: 'Personnaliser' },
+        { id: 'dock', x: 970, y: 395, r: 90, label: dockLabel },
+      );
+    }
+    for (const id of Game.machineIds()) {
+      const b = S.building?.[id];
+      const label = Game.has(id)
+        ? MACHINES[id].name
+        : b ? `Chantier : ${MACHINES[id].name}` : `Installer : ${MACHINES[id].name}`;
+      l.push({ id: 'm:' + id, x: MACHINES[id].pos[0], y: MACHINES[id].pos[1], r: id === 'pump' ? 105 : 88, label });
+    }
     return l;
   },
   near() {
@@ -192,18 +251,83 @@ const World = {
   },
   update(dt) {
     World.t += dt;
-    if (World.scene === 'camp') World.hour = Math.abs(S.hour - World.hour) < .1 ? S.hour : World.hour + (S.hour - World.hour) * Math.min(1, dt * 1.6);
+    if (World.scene === 'camp') {
+      World.hour = Math.abs(S.hour - World.hour) < .1 ? S.hour : World.hour + (S.hour - World.hour) * Math.min(1, dt * 1.6);
+      const wantRoof = World.inTent() ? 0 : 1;
+      World.roof += (wantRoof - World.roof) * Math.min(1, dt * 7);
+      if (Math.abs(wantRoof - World.roof) < .01) World.roof = wantRoof;
+    }
+    if (S && $('title').hidden) {
+      if (Game.tickRobot(dt)) {
+        if (World.scene === 'camp') { Sfx.noot(); World.say('Noot noot !'); }
+        UI.toast('Noot a récupéré sur son socle et est prêt !');
+        Game.save();
+      }
+      const beforeLv = Game.campLevel();
+      const finished = Game.tickBuilding(dt);
+      if (finished.length) {
+        if (World.scene === 'camp') World.buildCamp();
+        Sfx.build();
+        for (const id of finished) {
+          UI.toast(S.off.includes(id)
+            ? `${MACHINES[id].name} terminée (${MACHINES[id].fuel ? 'manque de ressources' : "manque d'énergie"}, éteinte).`
+            : `${MACHINES[id].name} : construction terminée !`, S.off.includes(id) ? 'bad' : '');
+          if (id === 'heart') {
+            S.won = true;
+            setTimeout(() => UI.modal(`<h2>L'oasis est vivante</h2><p>En ${S.day} jours, ta tente perdue dans le sable est devenue un refuge qui vit tout seul. Noot est très fier.</p><div class="btns">${btn('close', "Profiter de l'oasis", '', 'main')}${btn('new', 'Nouvelle partie')}</div>`, false) || (UI.closable = true), 1200);
+          }
+        }
+        if (Game.campLevel() > beforeLv) setTimeout(UI.levelUp, 1200);
+        Game.save();
+      }
+    }
     const free = !UI.blocked();
-    if (free) World.updatePlayer(dt);
+    if (free) {
+      World.updatePlayer(dt);
+      if (S && $('title').hidden && !S.over) {
+        const empty = S.me.food <= 0 || S.me.water <= 0;
+        if (empty) {
+          if (Game.ensureClearIfStarving()) UI.toast('Le ciel se dégage : tu peux partir chercher des vivres !');
+          if (S.me.starve == null) {
+            S.me.starve = STARVE_TIMER;
+            Sfx.bad();
+            UI.toast(S.me.water <= 0 && S.me.food <= 0 ? 'Urgence ! Mange et bois dans les 120 s !' : S.me.water <= 0 ? 'Déshydraté ! Bois dans les 120 s !' : 'Affamé ! Mange dans les 120 s !', 'bad');
+          }
+          S.me.starve = Math.max(0, S.me.starve - dt);
+          if (S.me.starve <= 0) {
+            S.me.health = 0;
+            S.over = S.me.water <= 0 && S.me.food <= 0 ? 'Tu es mort de faim et de soif.' : S.me.water <= 0 ? 'Tu es mort de soif.' : 'Tu es mort de faim.';
+            World.run = null; UI.gameOver(); return;
+          }
+        } else if (S.me.starve != null) {
+          S.me.starve = null;
+        }
+      }
+    }
     if (World.scene === 'camp') World.updateBot(dt); else if (free && World.run) World.updateDesert(dt);
     World.floats = World.floats.filter(f => (f.t += dt) < 1.4);
   },
   updatePlayer(dt) {
-    const { me, keys: k } = World;
-    let dx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0), dy = (k.KeyS || k.ArrowDown ? 1 : 0) - (k.KeyW || k.ArrowUp ? 1 : 0);
-    const run = (k.ShiftLeft || k.ShiftRight) && S.me.water > 8;
+    const { me, keys: k, cam, mouse } = World;
+    const held = a => {
+      const c = Settings.keys[a];
+      if (k[c]) return true;
+      if ((c === 'ShiftLeft' || c === 'ShiftRight') && (k.ShiftLeft || k.ShiftRight)) return true;
+      const fb = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }[a];
+      return !!(fb && k[fb] && !Object.values(Settings.keys).includes(fb));
+    };
+    const up = held('up'), down = held('down'), left = held('left'), right = held('right');
+    let dx = (right ? 1 : 0) - (left ? 1 : 0), dy = (down ? 1 : 0) - (up ? 1 : 0);
+    const steering = Settings.mouseSteer && up && !down && !left && !right && mouse.seen;
+    if (steering) {
+      const wx = mouse.sx / innerWidth * cam.vw + cam.x - cam.vw / 2;
+      const wy = mouse.sy / innerHeight * cam.vh + cam.y - cam.vh / 2;
+      const mx = wx - me.x, my = wy - me.y;
+      if (Math.hypot(mx, my) > 16) { dx = mx; dy = my; } else { dx = 0; dy = 0; }
+    }
+    const run = held('run') && S.me.water > 0;
     const v = (run ? 300 : 195) * Game.speed();
-    if (dx || dy) { World.path = []; World.wantTo = null; }
+    if (dx || dy || steering) { World.path = []; World.wantTo = null; }
     else if (World.path.length) {
       dx = World.path[0].x - me.x; dy = World.path[0].y - me.y;
       if (Math.hypot(dx, dy) < v * dt + 3) { World.path.shift(); dx = dy = 0; }
@@ -213,7 +337,7 @@ const World = {
       World.face(me, dx, dy);
       if (!World.move(me, dx / d * v * dt, dy / d * v * dt)) World.path = [];
       me.walk += dt * (run ? 19 : 12);
-      if (run && World.scene === 'desert') S.me.water = Math.max(5, S.me.water - dt * (Game.today().type === 'heat' ? 5 : 3));
+      if (run && World.scene === 'desert') S.me.water = Math.max(0, S.me.water - dt * (Game.today().type === 'heat' ? 4 : 2.5));
     } else if (!World.path.length) me.walk = 0;
     if (World.wantTo && !World.path.length) {
       const id = World.wantTo;
@@ -229,13 +353,38 @@ const World = {
       return;
     }
     if (S.robot.mission || S.robot.broken) return;
-    const last = b.trail.at(-1); // Noot suit exactement les pas du joueur
-    if (!last || Math.hypot(last.x - me.x, last.y - me.y) > 14) b.trail.push({ x: me.x, y: me.y });
-    if (Math.hypot(b.x - me.x, b.y - me.y) > 62 && b.trail.length) { if (World.go(b, b.trail[0], 320, dt)) b.trail.shift(); } else b.walk = 0;
+    if (S.robot.recover > 0) { Object.assign(b, { x: 970, y: 382, dir: 0, walk: 0, path: [], following: false }); return; }
+    const dist = Math.hypot(b.x - me.x, b.y - me.y);
+    if (dist > 78) b.following = true;
+    else if (dist < 58) { b.following = false; b.path = []; }
+    if (!b.following) { b.walk = 0; return; }
+    const speed = clamp(160 + (dist - 60) * 1.2, 175, 290);
+    if (World.clearLine(b.x, b.y, me.x, me.y, 10)) {
+      b.path = [];
+      const dx = me.x - b.x, dy = me.y - b.y;
+      World.face(b, dx, dy);
+      World.move(b, dx / dist * speed * dt, dy / dist * speed * dt);
+      b.walk += dt * 12;
+      return;
+    }
+    b.repath -= dt;
+    if (b.repath <= 0 || !b.path.length) {
+      b.path = World.findPath(b.x, b.y, me.x, me.y);
+      b.repath = .28;
+    }
+    if (b.path.length) {
+      const target = b.path[0], dx = target.x - b.x, dy = target.y - b.y, d = Math.hypot(dx, dy);
+      if (d < speed * dt + 6) { b.path.shift(); return; }
+      World.face(b, dx, dy);
+      if (!World.move(b, dx / d * speed * dt, dy / d * speed * dt)) b.repath = 0;
+      b.walk += dt * 12;
+    } else b.walk = 0;
   },
   updateDesert(dt) {
     const { run: r, me } = World;
     r.time += dt; World.hour = DAY_START + r.time / EXPEDITION_SECONDS * (DAY_END - DAY_START);
+    S.me.water = Math.max(0, S.me.water - dt * (Game.today().type === 'heat' ? .75 : .45));
+    S.me.food = Math.max(0, S.me.food - dt * .3);
     World.invuln -= dt; World.shake = Math.max(0, World.shake - dt);
     if (World.hour > 17.5 && !r.warned) { r.warned = true; UI.toast('Le soleil se couche : rentre à la jeep !', 'bad'); Sfx.bad(); }
     if (World.hour >= DAY_END) return UI.endExpedition(true);
@@ -334,7 +483,15 @@ const World = {
     for (const p of World.props) add(p.x, p.y, p.d);
     if (World.scene === 'camp') World.listCamp(add); else World.listDesert(add);
     add(me.x, me.y, c => { if (World.invuln > 0 && Math.sin(World.t * 40) > 0) c.globalAlpha = .5; Art.scientist(c, me.dir, me.walk, Object.keys(S.me.poisons).length); });
-    if (World.botVisible()) add(bot.x, bot.y, c => Art.penguin(c, bot.dir, bot.walk, S.robot.broken, World.t));
+    if (World.botVisible()) add(bot.x, bot.y, c => {
+      Art.penguin(c, bot.dir, bot.walk, S.robot.broken, World.t);
+      if (S.robot.recover > 0 && World.scene === 'camp') {
+        const pct = clamp(S.robot.health / 100, 0, 1);
+        ring(c, 0, -18, 22 + Math.sin(World.t * 5) * 2, 10, 'rgba(107,232,139,.75)', 2.5);
+        box(c, -18, -56, 36, 7, 3, '#0e2228');
+        box(c, -17, -55, 34 * pct, 5, 2, '#6be88b');
+      }
+    });
     list.sort((a, b) => a.y - b.y);
     for (const o of list) { c.save(); c.translate(o.x, o.y); o.d(c); c.restore(); }
 
@@ -358,8 +515,12 @@ const World = {
     const { x, y, w, h, door } = TENT, t = World.t;
     const stripes = (c, len, top, hh) => { for (let i = 0; i < len; i += 26) box(c, i, top, Math.min(26, len - i), hh, 0, i / 26 % 2 ? '#f5e8cd' : '#d8603f'); };
     for (const id of Game.machineIds()) add(...MACHINES[id].pos, c => {
+      if (Game.isBuilding(id)) {
+        const b = S.building[id];
+        return Art.building(c, t, 1 - b.left / b.total, b.left);
+      }
       if (!Game.has(id)) return Art.slot(c, t, !Game.why.install(id));
-      const on = MACHINES[id].power ? MACHINES[id].power[Game.today().type] > 0 : Game.running(id);
+      const on = MACHINES[id].power ? Game.powerOf(id) > 0 : Game.running(id);
       c.save(); Art.machines[id](c, on ? t : 1); c.restore();
       if (!on) { el(c, 0, -56, 17, 17, '#1b2733'); ring(c, 0, -56, 8, 8, '#ff8a78', 3); line(c, '#1b2733', 8, 0, -68, 0, -58); line(c, '#ff8a78', 3, 0, -67, 0, -57); }
     });
@@ -373,7 +534,9 @@ const World = {
     for (const [a, b] of [[x, door[0]], [door[1], x + w]]) add((a + b) / 2, y + h, c => {
       c.translate(-(b - a) / 2, 0); stripes(c, b - a, -26, 28); box(c, -4, -31, b - a + 8, 8, 4, '#8a5a3a');
     });
-    add(800, 345, c => Art.computer(c, t)); add(625, 395, Art.bed); add(970, 385, c => Art.dock(c, t, S.robot.battery > 50));
+    const dockState = S.robot.broken ? 'broken' : S.robot.recover > 0 ? 'recover' : S.robot.mission || S.robot.battery <= 50 ? 'away' : 'ready';
+    add(800, 345, c => Art.computer(c, t)); add(625, 395, Art.bed); add(605, 545, Art.wardrobe); add(970, 385, c => Art.dock(c, t, dockState));
+    if (World.roof > .01) add(x + w / 2, y + h + 1, c => { c.globalAlpha = World.roof; Art.tentRoof(c, t); c.globalAlpha = 1; });
   },
   listDesert(add) {
     const t = World.t;
@@ -415,8 +578,9 @@ const World = {
       };
       if (desert) { glow(me.x, me.y - 20, 230, '255,200,120'); glow(home.x, home.y - 20, 180, '255,190,90'); }
       else {
-        glow(800, 420, 330, '255,170,80'); glow(800, 280, 120, '80,230,210');
-        for (const id of S.machines) glow(MACHINES[id].pos[0], MACHINES[id].pos[1] - 40, id === 'heart' ? 340 : 150, { server: '200,90,240', greenhouse: '200,90,240', sonic: '255,170,60' }[id] || '70,225,205');
+        if (World.roof < .95) { glow(800, 420, 330 * (1 - World.roof * .7), '255,170,80'); glow(800, 280, 120 * (1 - World.roof), '80,230,210'); }
+        if (World.roof > .1) glow(800, 612, 170 * World.roof, '255,175,90');
+        for (const id of S.machines) glow(MACHINES[id].pos[0], MACHINES[id].pos[1] - 40, id === 'heart' ? 340 : 150, { server: '200,90,240', greenhouse: '200,90,240', sonic: '255,170,60', biogen: '130,230,110' }[id] || '70,225,205');
       }
     }
     c.globalCompositeOperation = 'source-over';

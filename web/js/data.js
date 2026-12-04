@@ -6,6 +6,11 @@ const DAY_END = 20;           // tombée de la nuit
 const EXPEDITION_SECONDS = 60; // durée réelle d'une journée d'expédition
 const CASINO_UNLOCK = 800;    // crédits à posséder pour débloquer le casino
 const CASINO_PLAYS = 10;      // parties par jour
+const NOOT_RECOVER_SECONDS = 30; // temps de récupération de Noot sur son socle après K.O.
+const STARVE_TIMER = 120;        // secondes pour manger/boire quand faim ou soif atteint 0
+const BUILD_SECONDS = [0, 45, 65, 85, 105, 120]; // durée de construction (s) selon le niveau de la machine
+const NOOT_HEAL_COST = 40;       // crédits pour réparer la coque de Noot (+45 % vie)
+const NOOT_HEAL_FOCUS = 15;      // concentration pour réparer la coque de Noot
 
 const START = { credits: 60, water: 3, food: 3, plant: 1, kit: 1 };
 const HUNGER = 40;            // faim perdue chaque nuit
@@ -114,7 +119,7 @@ const ITEMS = {
 };
 
 // level : niveau de camp requis. power : énergie produite selon la météo (sinon la machine consomme 1 énergie).
-// daily : production de la journée. pos : emplacement dans le camp.
+// fuel : ressources consommées chaque jour pour fonctionner. daily : production de la journée. pos : emplacement dans le camp.
 const MACHINES = {
   condenser: { level: 1, name: "Condenseur d'air", desc: '+2 eau par jour.', cost: 110, focus: 25, pos: [400, 350], daily: { water: 2 } },
   greenhouse:{ level: 1, name: 'Serre hydroponique', desc: '+2 nourriture par jour.', cost: 150, focus: 25, pos: [1310, 560], daily: { food: 2 } },
@@ -124,7 +129,8 @@ const MACHINES = {
   sonic:     { level: 2, name: 'Balise à ultrasons', desc: '2 serpents de moins pendant tes expéditions.', cost: 240, focus: 30, pos: [400, 770] },
   pump:      { level: 3, name: 'Forage profond', desc: "Un vrai point d'eau : +4 eau par jour.", cost: 420, focus: 40, pos: [600, 890], daily: { water: 4 } },
   garden:    { level: 3, name: 'Jardin à drones', desc: '+2 nourriture et +1 aloès par jour.', cost: 360, focus: 35, pos: [1200, 770], daily: { food: 2, plant: 1 } },
-  geo:       { level: 3, name: 'Turbine géothermique', desc: '1 énergie par tous les temps.', cost: 450, focus: 40, pos: [1090, 150], power: { clear: 1, heat: 1, wind: 1, rain: 1, storm: 1 } },
+  biogen:    { level: 3, name: 'Bio-générateur', desc: '2 énergie par tous les temps. Consomme 2 nourriture par jour.', cost: 380, focus: 35, pos: [210, 760], power: { clear: 2, heat: 2, wind: 2, rain: 2, storm: 2 }, fuel: { food: 2 } },
+  geo:       { level: 3, name: 'Turbine géothermique', desc: '2 énergie par tous les temps. Consomme 2 eau par jour.', cost: 450, focus: 40, pos: [1090, 150], power: { clear: 2, heat: 2, wind: 2, rain: 2, storm: 2 }, fuel: { water: 2 } },
   server:    { level: 4, name: 'Serveur quantique', desc: 'Loue son calcul au QG : +120 crédits par jour.', cost: 700, focus: 50, pos: [1010, 890], daily: { credits: 120 } },
   reactor:   { level: 4, name: 'Réacteur à cristaux', desc: '1 énergie par tous les temps.', cost: 900, focus: 50, pos: [1410, 780], power: { clear: 1, heat: 1, wind: 1, rain: 1, storm: 1 } },
   heart:     { level: 5, name: "Cœur d'oasis", desc: "L'arbre-machine : +4 énergie et une oasis autonome. Objectif final.", cost: 2400, focus: 70, pos: [800, 150], power: { clear: 4, heat: 4, wind: 4, rain: 4, storm: 4 } },
@@ -132,7 +138,7 @@ const MACHINES = {
 
 // stock : s'ajoute aux réserves. gear : achat unique. up : amélioration du robot. car : niveau de voiture.
 const SHOP = {
-  ration:  { level: 1, group: 'Réserves', name: 'Colis de survie', desc: '2 eau et 2 nourriture.', cost: 75, stock: { water: 2, food: 2 }, icon: 'food' },
+  ration:  { level: 1, group: 'Réserves', name: 'Colis de survie', desc: 'Dépannage : +2 eau et +2 nourriture (tu peux aussi en récolter gratuitement en expédition).', cost: 75, stock: { water: 2, food: 2 }, icon: 'food' },
   kit:     { level: 1, group: 'Réserves', name: 'Guêtres anti-morsure', desc: 'Bloquent une attaque de serpent pendant une expédition.', cost: 45, stock: { kit: 1 }, icon: 'kit' },
   antidote:{ level: 1, group: 'Réserves', name: 'Aloès', desc: 'Livré par drone. Soigne le venin.', cost: 55, stock: { plant: 1 }, icon: 'plant' },
   car1:    { level: 1, group: 'Voiture', name: 'Pneus larges', desc: 'Atteint le Canyon rouge. Sac +2.', cost: 220, car: 1, icon: 'car' },
@@ -149,13 +155,31 @@ const SHOP = {
   armor:   { level: 3, group: 'Améliorations de Noot', name: 'Blindage anti-sable', desc: 'Deux fois moins de pannes.', cost: 220, up: 'armor', icon: 'kit' },
 };
 
-// Durée en jours avant les améliorations de vitesse (minimum 1). far : va dans la zone la plus lointaine accessible.
+// Missions de secours pour anciennes sauvegardes.
 const ROBOT_MISSIONS = {
-  water: { name: "Chercher de l'eau", zone: 'springs', days: 2, battery: 40, n: 4, icon: 'water' },
-  food:  { name: 'Chercher à manger', zone: 'springs', days: 2, battery: 40, n: 3, icon: 'food' },
-  gems:  { name: 'Chercher des pierres', zone: 'stones', days: 3, battery: 50, n: 4, icon: 'gem' },
-  far:   { name: 'Explorer au loin', far: true, days: 4, battery: 75, n: 4, icon: 'map' },
+  water: { name: "Chercher de l'eau", zone: 'springs', days: 2, battery: 40, base: 85, icon: 'water', loot: { water: 4 } },
+  food:  { name: 'Chercher à manger', zone: 'springs', days: 2, battery: 40, base: 85, icon: 'food', loot: { food: 3 } },
+  gems:  { name: 'Chercher des pierres', zone: 'stones', days: 3, battery: 50, base: 74, icon: 'gem', loot: { gem: 4 } },
+  far:   { name: 'Explorer au loin', zone: 'red', days: 4, battery: 75, base: 62, icon: 'map', loot: { gem: 4 } },
 };
+
+// Pool varié de missions aléatoires pour Noot (3 tirées au sort à chaque renouvellement).
+const NOOT_MISSION_POOL = [
+  { id: 'spring_run',   tier: 0, zone: 'springs', name: 'Source souterraine',     icon: 'water',  days: 2, battery: 35, base: 88, loot: { water: 4 } },
+  { id: 'palm_raid',    tier: 0, zone: 'springs', name: 'Palmeraie oubliée',      icon: 'food',   days: 2, battery: 35, base: 86, loot: { food: 4 } },
+  { id: 'supply_mix',   tier: 0, zone: 'springs', name: 'Ravitaillement express', icon: 'bag',    days: 1, battery: 40, base: 84, loot: { water: 2, food: 2 } },
+  { id: 'aloe_pick',    tier: 0, zone: 'herbs',   name: "Cueillette d'aloès",     icon: 'plant',  days: 2, battery: 35, base: 82, loot: { plant: 3 } },
+  { id: 'amethyst_dig', tier: 0, zone: 'stones',  name: "Carrière d'améthystes",  icon: 'gem',    days: 2, battery: 45, base: 76, loot: { gem: 4 } },
+  { id: 'drone_wreck',  tier: 0, zone: 'stones',  name: 'Épave de drone du QG',   icon: 'credit', days: 2, battery: 45, base: 74, loot: { credits: 95, kit: 1 } },
+  { id: 'airdrop',      tier: 0, zone: 'herbs',   name: 'Caisse parachutée',      icon: 'bag',    days: 2, battery: 50, base: 72, loot: { water: 2, food: 2, credits: 65 } },
+  { id: 'snake_nest',   tier: 0, zone: 'stones',  name: 'Nid de serpents désert', icon: 'snake',  days: 3, battery: 55, base: 62, loot: { gem: 5, plant: 2 } },
+  { id: 'red_vein',     tier: 1, zone: 'red',     name: 'Filon du Canyon rouge',  icon: 'gem',    days: 3, battery: 55, base: 68, loot: { gem: 5, pepper: 2 } },
+  { id: 'sage_harvest', tier: 1, zone: 'red',     name: 'Cueillette de sauge',    icon: 'plant',  days: 2, battery: 45, base: 74, loot: { sage: 3, pepper: 2 } },
+  { id: 'ghost_convoy', tier: 1, zone: 'red',     name: 'Convoi fantôme',         icon: 'credit', days: 3, battery: 60, base: 60, loot: { credits: 220 } },
+  { id: 'violet_exp',   tier: 2, zone: 'violet',  name: 'Dunes violettes',        icon: 'gem',    days: 3, battery: 65, base: 62, loot: { gem: 5, lotus: 2, melon: 2 } },
+  { id: 'ice_well',     tier: 3, zone: 'white',   name: 'Puits du Désert blanc',  icon: 'fruit',  days: 3, battery: 65, base: 66, loot: { water: 5, star: 2 } },
+  { id: 'white_core',   tier: 3, zone: 'white',   name: 'Cœur de cristal blanc',  icon: 'gem',    days: 4, battery: 75, base: 54, loot: { gem: 6 } },
+];
 
 // Objectifs hebdomadaires du QG : trois sont tirés au sort chaque semaine.
 const QUESTS = [
@@ -174,3 +198,79 @@ const CASINO_LEVELS = [
   { max: 100, cost: 300, text: 'Machine à sous, et « Doubler » au blackjack' },
   { max: 250, cost: 600, text: 'Roulette, et « Abandonner » au blackjack' },
 ];
+
+// Personnalisation du scientifique : couleurs libres + tenues achetables.
+const SKINS = [
+  { name: 'Clair', color: '#f2c9a8' },
+  { name: 'Doré', color: '#dfb08a' },
+  { name: 'Hâlé', color: '#c98a63' },
+  { name: 'Ambré', color: '#9b6240' },
+  { name: 'Ébène', color: '#69402a' },
+];
+const SCARVES = [
+  { name: 'Turquoise', color: '#1f9c8c' },
+  { name: 'Corail', color: '#d8573b' },
+  { name: 'Safran', color: '#e6a82e' },
+  { name: 'Améthyste', color: '#8c5ce6' },
+  { name: 'Cobalt', color: '#3b7de8' },
+  { name: 'Ivoire', color: '#ece9dd' },
+];
+const VISORS = [
+  { name: 'Cyan', color: '#5ff0d6' },
+  { name: 'Ambre', color: '#ffc04a' },
+  { name: 'Rubis', color: '#ff5e8a' },
+  { name: 'Émeraude', color: '#7ef07a' },
+];
+const HATS = {
+  explorer: { name: 'Chapeau', cost: 0 },
+  cap:      { name: 'Casquette', cost: 0 },
+  turban:   { name: 'Chèche', cost: 0 },
+  none:     { name: 'Aucun', cost: 0 },
+};
+const OUTFITS = {
+  lab:    { name: 'Blouse scientifique', desc: 'La tenue réglementaire du QG.', cost: 0, coat: '#fbf8ef', sleeve: '#e9e4d6', legs: '#3b3346', pack: '#b5563c', trim: '#3aa99a', line: '#cfc9ba' },
+  nomad:  { name: 'Tunique nomade', desc: 'Légère et taillée pour le sable.', cost: 0, coat: '#d99b5e', sleeve: '#c9894c', legs: '#5b3f31', pack: '#7d4a34', trim: '#f0c06a', line: '#b57840' },
+  ranger: { name: "Veste d'éclaireur", desc: 'Robuste, pleine de poches utiles.', cost: 120, coat: '#4f7a5a', sleeve: '#3f684a', legs: '#3b352d', pack: '#8c5a36', trim: '#e6b84c', line: '#31523a' },
+  cyber:  { name: 'Combinaison néon', desc: 'Tissu thermique haute technologie.', cost: 280, coat: '#1e2c42', sleeve: '#283c59', legs: '#141e2e', pack: '#2a4a5e', trim: '#5ff0d6', line: '#5ff0d6' },
+  tuareg: { name: 'Manteau des dunes', desc: 'Indigo profond brodé de fil doré.', cost: 400, coat: '#24457d', sleeve: '#1c3766', legs: '#1a243d', pack: '#9e6238', trim: '#ffd24a', line: '#ffd24a' },
+  pingu:  { name: 'Combinaison Noot', desc: 'Pour assortir ton style à celui de Noot !', cost: 550, coat: '#22354a', sleeve: '#16222f', legs: '#ff9a2e', pack: '#16222f', trim: '#ff9a2e', line: '#f7f7f0', belly: '#f7f7f0' },
+  royal:  { name: "Tenue d'oasis royale", desc: "Blanche et dorée, digne du maître de l'oasis.", cost: 900, coat: '#f7f4e8', sleeve: '#ebe5d0', legs: '#2b4a42', pack: '#1f7a68', trim: '#ffc04a', line: '#e0a938', cape: '#1f9c8c' },
+};
+
+// Personnalisation de Noot : couleurs libres + skins achetables au socle.
+const NOOT_BODIES = [
+  { name: 'Bleu nuit', color: '#22354a', wing: '#16222f' },
+  { name: 'Obsidienne', color: '#1b2028', wing: '#0f1217' },
+  { name: 'Glacier', color: '#3b6e8c', wing: '#264d63' },
+  { name: 'Émeraude', color: '#1e6b58', wing: '#134a3c' },
+  { name: 'Prune', color: '#53306b', wing: '#381e4a' },
+  { name: 'Sable doré', color: '#8c6239', wing: '#634324' },
+];
+const NOOT_BEAKS = [
+  { name: 'Orange', color: '#ff9a2e' },
+  { name: 'Or', color: '#ffd24a' },
+  { name: 'Corail', color: '#ff5e5b' },
+  { name: 'Cyan', color: '#4fd0d2' },
+  { name: 'Rose', color: '#ff7eb6' },
+];
+const NOOT_LEDS = [
+  { name: 'Cyan', color: '#5ff0d6' },
+  { name: 'Ambre', color: '#ffc04a' },
+  { name: 'Rubis', color: '#ff4f79' },
+  { name: 'Néon', color: '#7ef07a' },
+  { name: 'Violet', color: '#c77dff' },
+];
+const NOOT_ACC = {
+  none:  { name: 'Aucun' },
+  bow:   { name: 'Nœud' },
+  scarf: { name: 'Écharpe' },
+  cap:   { name: 'Casquette' },
+};
+const NOOT_SKINS = {
+  classic:  { name: 'Noot classique', desc: 'Le fidèle robot pingouin du QG.', cost: 0, badge: '#22354a', trim: '#5ff0d6' },
+  explorer: { name: 'Noot explorateur', desc: 'Chapeau de sable et sacoche de terrain.', cost: 150, badge: '#d9b36c', trim: '#8f4a36' },
+  cyber:    { name: 'Noot Cyber-3000', desc: 'Visière holographique et anneau néon.', cost: 300, badge: '#1a2638', trim: '#5ff0d6' },
+  chef:     { name: 'Chef Noot', desc: 'Toque de grand chef et foulard rouge.', cost: 360, badge: '#fbf8ef', trim: '#e0483e' },
+  pirate:   { name: 'Capitaine Noot', desc: 'Tricorne de pirate et cache-œil intrépide.', cost: 420, badge: '#242029', trim: '#ffd24a' },
+  royal:    { name: "Roi Noot d'Oasis", desc: 'Couronne dorée et cape royale majestueuse.', cost: 750, badge: '#ffc04a', trim: '#a774f0' },
+};

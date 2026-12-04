@@ -13,43 +13,84 @@ const seeded = s => () => { s = (s * 16807) % 2147483647; return (s & 0xfffffff)
 
 const Art = {
   // dir : 0 bas, 1 haut, 2 gauche, 3 droite
-  scientist(c, dir, walk, sick) {
+  scientist(c, dir, walk, sick, style = S?.style) {
     const s = Math.sin(walk), side = dir === 2 ? -1 : dir === 3 ? 1 : 0;
+    const o = OUTFITS[style?.outfit] || OUTFITS.lab;
+    const skin = (SKINS[style?.skin] || SKINS[2]).color;
+    const scarf = (SCARVES[style?.scarf] || SCARVES[0]).color;
+    const visor = (VISORS[style?.visor] || VISORS[0]).color;
+    const hat = style?.hat || 'explorer';
     shade(c, 17, 6, 3);
-    box(c, -8, -10 - Math.max(0, s) * 4, 6, 11, 2, '#3b3346');
-    box(c, 2, -10 - Math.max(0, -s) * 4, 6, 11, 2, '#3b3346');
+    box(c, -8, -10 - Math.max(0, s) * 4, 6, 11, 2, o.legs);
+    box(c, 2, -10 - Math.max(0, -s) * 4, 6, 11, 2, o.legs);
     c.translate(0, -Math.abs(s) * 2);
-    if (side) box(c, side > 0 ? -16 : 7, -32, 9, 18, 3, '#b5563c');
-    poly(c, sick ? '#dcebb5' : '#fbf8ef', -10, -33, 10, -33, 13, -7, -13, -7);
-    if (dir === 1) box(c, -8, -32, 16, 19, 4, '#b5563c');
-    else if (!side) { line(c, '#cfc9ba', 1.5, 0, -30, 0, -8); box(c, 4, -22, 4, 5, 1, '#3aa99a'); }
-    box(c, -14, -30 + s * 2, 5, 15, 2.5, '#e9e4d6');
-    box(c, 9, -30 - s * 2, 5, 15, 2.5, '#e9e4d6');
-    box(c, -8, -35, 16, 6, 3, '#1f9c8c');
-    el(c, side * 2, -42, 9, 9, '#c98a63');
+    if (o.cape && dir !== 1) poly(c, o.cape, -11, -33, 11, -33, 15, -5, -15, -5);
+    if (side) box(c, side > 0 ? -16 : 7, -32, 9, 18, 3, o.pack);
+    poly(c, sick ? '#dcebb5' : o.coat, -10, -33, 10, -33, 13, -7, -13, -7);
+    if (o.cape && dir === 1) poly(c, o.cape, -12, -33, 12, -33, 15, -6, -15, -6);
+    if (dir === 1) box(c, -8, -32, 16, 19, 4, o.pack);
+    else if (!side) {
+      if (o.belly) el(c, 0, -18, 7.5, 9.5, o.belly);
+      else { line(c, o.line, 1.5, 0, -30, 0, -8); box(c, 4, -22, 4, 5, 1, o.trim); }
+    }
+    box(c, -14, -30 + s * 2, 5, 15, 2.5, o.sleeve);
+    box(c, 9, -30 - s * 2, 5, 15, 2.5, o.sleeve);
+    box(c, -8, -35, 16, 6, 3, scarf);
+    el(c, side * 2, -42, 9, 9, skin);
     if (dir !== 1) {
       box(c, side * 5 - (side ? 4.5 : 7), -44, side ? 9 : 14, 5, 2.5, '#24414d');
-      box(c, side * 5 - 3, -43, 4, 2, 1, CYAN);
+      box(c, side * 5 - 3, -43, 4, 2, 1, visor);
     }
-    el(c, 0, -47, 17, 6, '#d9b36c'); el(c, 0, -51, 9, 7, '#ebc983'); box(c, -9, -50, 18, 3, 1, '#8f4a36');
+    if (hat === 'explorer') {
+      el(c, 0, -47, 17, 6, '#d9b36c'); el(c, 0, -51, 9, 7, '#ebc983'); box(c, -9, -50, 18, 3, 1, '#8f4a36');
+    } else if (hat === 'cap') {
+      el(c, side, -48, 10, 6, scarf);
+      if (dir !== 1) el(c, side * 6, -46, side ? 9 : 11, 3.2, '#24414d');
+    } else if (hat === 'turban') {
+      el(c, 0, -49, 12, 8, o.coat === '#24457d' ? '#24457d' : '#f0e6d2');
+      box(c, -10, -49, 20, 3, 1.5, o.trim);
+      if (dir !== 0) box(c, -6, -44, 5, 10, 2, o.coat === '#24457d' ? '#24457d' : '#f0e6d2');
+    } else {
+      el(c, side, -48, 9.5, 5.5, style?.outfit === 'pingu' ? '#22354a' : '#3a2b28');
+      if (style?.outfit === 'pingu') { el(c, 0, -55, 2.5, 2.5, CYAN); line(c, '#8da3b5', 1.5, 0, -51, 0, -55); }
+    }
   },
 
-  penguin(c, dir, walk, broken, t) {
+  penguin(c, dir, walk, broken, t, style = S?.nootStyle) {
+    const body = NOOT_BODIES[style?.body] || NOOT_BODIES[0];
+    const beak = (NOOT_BEAKS[style?.beak] || NOOT_BEAKS[0]).color;
+    const led = (NOOT_LEDS[style?.led] || NOOT_LEDS[0]).color;
+    const acc = style?.acc || 'none', skin = style?.skin || 'classic';
+    const o = dir === 2 ? -4 : dir === 3 ? 4 : 0;
     shade(c, 14, 5, 3);
     c.save();
     c.rotate(broken ? .9 : Math.sin(walk) * .13);
-    el(c, -6, -1, 6, 3, '#ff9a2e'); el(c, 6, -1, 6, 3, '#ff9a2e');
-    el(c, -13, -16, 4, 10, '#16222f'); el(c, 13, -16, 4, 10, '#16222f');
-    el(c, 0, -18, 13, 18, '#22354a');
-    line(c, '#8da3b5', 1.5, 0, -35, 0, -43);
-    el(c, 0, -44, 2.5, 2.5, broken ? '#ff5a4d' : Math.sin(t * 4) > 0 ? CYAN : '#2a8f80');
+    if (skin === 'royal' && dir !== 1) poly(c, '#7c3eb8', -11, -26, 11, -26, 15, -2, -15, -2);
+    el(c, -6, -1, 6, 3, beak); el(c, 6, -1, 6, 3, beak);
+    el(c, -13, -16, 4, 10, body.wing); el(c, 13, -16, 4, 10, body.wing);
+    el(c, 0, -18, 13, 18, body.color);
+    if (skin === 'royal' && dir === 1) { poly(c, '#7c3eb8', -12, -26, 12, -26, 15, -3, -15, -3); line(c, '#ffc04a', 2, -12, -25, 12, -25); }
+    if (skin === 'explorer') box(c, dir === 3 ? -14 : 7, -20, 7, 10, 2, '#9e6238');
+    if (skin === 'classic') {
+      line(c, '#8da3b5', 1.5, 0, -35, 0, -43);
+      el(c, 0, -44, 2.5, 2.5, broken ? '#ff5a4d' : Math.sin(t * 4) > 0 ? led : '#2a8f80');
+    }
     if (dir !== 1) {
-      const o = dir === 2 ? -4 : dir === 3 ? 4 : 0;
       el(c, o, -13, 8.5, 11, '#f7f7f0');
       for (const k of [-4, 4]) { el(c, o + k, -26, 3.8, 4, '#f7f7f0'); el(c, o + k * .85, -26, 1.6, 2, '#111'); }
-      poly(c, '#ff9a2e', o - 4, -23, o + 4, -23, o * 2, -17);
-      box(c, o - 3, -11, 6, 3, 1, broken ? '#ff5a4d' : '#2fc7ae');
-    }
+      if (skin === 'pirate') { line(c, '#15151a', 1.6, o - 9, -29, o + 8, -24); el(c, o + 4, -26, 4.2, 4, '#15151a'); }
+      if (skin === 'cyber') { box(c, o - 8.5, -28.5, 17, 5, 2.5, '#142430'); box(c, o - 6.5, -27.2, 13, 2.2, 1, broken ? '#ff5a4d' : led); }
+      poly(c, beak, o - 4, -23, o + 4, -23, o * 2, -17);
+      box(c, o - 3, -11, 6, 3, 1, broken ? '#ff5a4d' : led);
+      if (acc === 'bow') { poly(c, led, o, -19, o - 6, -22, o - 6, -16); poly(c, led, o, -19, o + 6, -22, o + 6, -16); el(c, o, -19, 2, 2, '#fff'); }
+      if (acc === 'scarf' || skin === 'chef') { box(c, -9, -21, 18, 4.5, 2, skin === 'chef' ? '#e0483e' : led); box(c, o + 4, -18, 4, 8, 1.5, skin === 'chef' ? '#e0483e' : led); }
+    } else if (acc === 'scarf' || skin === 'chef') box(c, -9, -21, 18, 4.5, 2, skin === 'chef' ? '#e0483e' : led);
+    if (skin === 'explorer') { el(c, 0, -34, 15, 4.5, '#d9b36c'); el(c, 0, -38, 8.5, 5.5, '#ebc983'); box(c, -8, -37, 16, 2.5, 1, '#8f4a36'); }
+    else if (skin === 'cyber') { ring(c, 0, -39, 10 + Math.sin(t * 4) * 1.5, 3.5, broken ? '#ff5a4d' : led, 2); }
+    else if (skin === 'chef') { box(c, -8, -41, 16, 8, 2, '#fbf8ef'); el(c, -5, -43, 5.5, 5, '#fbf8ef'); el(c, 0, -45, 6, 5.5, '#fff'); el(c, 5, -43, 5.5, 5, '#fbf8ef'); }
+    else if (skin === 'pirate') { poly(c, '#1e1b24', -14, -33, 14, -33, 9, -43, 0, -41, -9, -43); line(c, '#ffd24a', 1.8, -12, -34, 12, -34); el(c, 0, -38, 2.5, 2.5, '#fff'); }
+    else if (skin === 'royal') { poly(c, '#ffc04a', -8, -34, 8, -34, 9, -43, 4, -38, 0, -45, -4, -38, -9, -43); el(c, 0, -37, 2.2, 2.2, led); }
+    else if (acc === 'cap') { el(c, o * .4, -34, 9.5, 5, led); if (dir !== 1) el(c, o * 1.4, -32.5, o ? 8 : 10, 2.6, '#1a2c38'); }
     c.restore();
     if (broken) for (let i = 0; i < 3; i++) {
       const p = (t * .5 + i / 3) % 1;
@@ -172,17 +213,82 @@ const Art = {
     shade(c, 40, 14); box(c, -38, -42, 76, 44, 6, '#7a5341'); box(c, -34, -46, 68, 42, 6, '#f3ead6');
     box(c, -8, -46, 42, 42, 6, '#c85c41'); box(c, 2, -46, 7, 42, 0, '#eec06b'); box(c, -30, -39, 18, 27, 6, '#fff');
   },
-  dock(c, t, on) {
-    const col = on ? CYAN : '#ffc04a';
-    el(c, 0, 0, 36, 18, '#37505c'); el(c, 0, -3, 30, 14, '#1e3440');
-    c.globalAlpha = .6 + Math.sin(t * 3) * .4; ring(c, 0, -3, 22, 10, col, 3); c.globalAlpha = 1;
-    box(c, 30, -44, 12, 44, 3, '#37505c'); box(c, 33, -39, 6, 13, 1, col);
+  wardrobe(c) {
+    shade(c, 28, 10);
+    box(c, -26, -58, 52, 58, 5, '#7a5341'); box(c, -22, -54, 44, 50, 3, '#966a4e');
+    box(c, -17, -49, 16, 34, 2, '#9ce8e0'); line(c, '#fff', 2, -14, -44, -6, -34);
+    box(c, 3, -49, 15, 34, 2, '#825940'); el(c, 7, -32, 2, 2, '#eec06b');
+    box(c, -28, -62, 56, 7, 3, '#634132');
+  },
+  dock(c, t, state = 'ready') {
+    const col = state === 'broken' ? '#ff6a5c' : state === 'recover' ? '#6be88b' : state === 'away' ? '#ffc04a' : CYAN;
+    el(c, 0, 0, 38, 19, '#37505c'); el(c, 0, -3, 31, 15, '#1e3440');
+    c.globalAlpha = .55 + Math.sin(t * (state === 'recover' ? 6 : 3)) * .35;
+    ring(c, 0, -3, 22, 10, col, state === 'recover' ? 4 : 3);
+    c.globalAlpha = 1;
+    c.font = `700 10px ${FONT}`; c.textAlign = 'center'; c.fillStyle = col; c.fillText('NOOT', 0, 0);
+    box(c, 31, -48, 14, 48, 3, '#37505c'); box(c, 34, -43, 8, 16, 1.5, '#13252e');
+    const h = state === 'recover' ? 4 + ((t * 10) % 10) : state === 'away' ? 5 : 13;
+    box(c, 35, -28 - h, 6, h, 1, col);
+    el(c, 38, -51, 3, 3, col);
+  },
+  tentRoof(c, t) { // toit complet de la tente quand le joueur est dehors (pieds en (TENT.x + w/2, TENT.y + h - 2))
+    const { x, y, w, h, door } = TENT;
+    const hw = w / 2, top = -(h - 2) - 42, bot = 4, midY = top + (bot - top) * .46;
+    const d0 = door[0] - (x + hw), d1 = door[1] - (x + hw);
+    // haubans aux coins
+    line(c, '#8a5a3a', 2.5, -hw - 4, top + 12, -hw - 42, top + 58);
+    line(c, '#8a5a3a', 2.5, hw + 4, top + 12, hw + 42, top + 58);
+    line(c, '#8a5a3a', 2.5, -hw - 4, bot - 8, -hw - 36, bot + 18);
+    line(c, '#8a5a3a', 2.5, hw + 4, bot - 8, hw + 36, bot + 18);
+    // toile principale rayée couvrant entièrement l'intérieur
+    box(c, -hw - 10, top, w + 20, bot - top, 12, '#d8603f');
+    c.save();
+    c.beginPath(); c.roundRect(-hw - 10, top, w + 20, bot - top, 12); c.clip();
+    for (let i = 0; i < w + 26; i += 28) {
+      box(c, -hw - 10 + i, top, 28, bot - top, 0, (i / 28 | 0) % 2 ? '#f5e8cd' : '#d8603f');
+    }
+    // volume du toit à deux pans (pente nord ombrée, pente sud ensoleillée)
+    box(c, -hw - 10, top, w + 20, midY - top, 0, 'rgba(70,30,38,.16)');
+    box(c, -hw - 10, midY, w + 20, bot - midY, 0, 'rgba(255,245,215,.08)');
+    box(c, -hw - 10, bot - 28, w + 20, 28, 0, 'rgba(65,28,35,.22)');
+    c.restore();
+    // faîtage en bois au sommet + piquets latéraux
+    box(c, -hw - 14, midY - 6, w + 28, 12, 6, '#8a5a3a');
+    line(c, '#b37d56', 2, -hw - 10, midY - 2, hw + 10, midY - 2);
+    el(c, -hw - 14, midY, 6, 6, '#6b432b'); el(c, hw + 14, midY, 6, 6, '#6b432b');
+    // rebord avant festonné + entrée entrouverte (invite à entrer)
+    box(c, -hw - 12, bot - 6, w + 24, 9, 4, '#8a5a3a');
+    poly(c, '#1c1824', d0 + 6, bot + 2, d1 - 6, bot + 2, (d0 + d1) / 2, bot - 54);
+    poly(c, '#b94d35', d0 - 6, bot + 2, d0 + 14, bot + 2, (d0 + d1) / 2 - 4, bot - 54);
+    poly(c, '#b94d35', d1 + 6, bot + 2, d1 - 14, bot + 2, (d0 + d1) / 2 + 4, bot - 54);
+    el(c, (d0 + d1) / 2, bot - 56, 6, 4, '#eec06b');
   },
   slot(c, t, ready) {
     c.setLineDash([9, 7]); c.lineDashOffset = -t * 8;
     ring(c, 0, -2, 48, 24, ready ? '#128374' : 'rgba(110,65,45,.55)', ready ? 4 : 2.5); c.setLineDash([]);
     line(c, '#8a5a3a', 4, 0, 2, 0, -26); box(c, -17, -42, 34, 20, 3, ready ? '#128374' : '#a5714c');
     line(c, '#fff', 3, -6, -32, 6, -32); line(c, '#fff', 3, 0, -38, 0, -26);
+  },
+  building(c, t, pct, leftSec) {
+    c.setLineDash([8, 6]); c.lineDashOffset = -t * 14;
+    ring(c, 0, -2, 48, 24, '#ffc04a', 3.5); c.setLineDash([]);
+    shade(c, 36, 12);
+    // échafaudage + caisse de chantier
+    box(c, -30, -14, 60, 16, 4, '#51636b');
+    box(c, -22, -28, 22, 16, 3, '#c9883c'); box(c, 4, -24, 18, 12, 3, '#8f5936');
+    line(c, '#9a6b48', 4, -26, 0, -26, -56); line(c, '#9a6b48', 4, 26, 0, 26, -56);
+    line(c, '#9a6b48', 3.5, -28, -46, 28, -46);
+    line(c, '#b37e54', 2, -26, -12, 26, -46); line(c, '#b37e54', 2, 26, -12, -26, -46);
+    // gyrophare ambre
+    el(c, 0, -52, 6, 6, Math.sin(t * 7) > 0 ? '#ffc04a' : '#8a5822');
+    // barre d'avancement + temps restant
+    box(c, -28, -72, 56, 9, 4, '#10242b');
+    box(c, -27, -71, 54 * clamp(pct, 0, 1), 7, 3, '#ffc04a');
+    const sec = Math.max(0, Math.ceil(leftSec));
+    const txt = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    c.font = `700 13px ${FONT}`; c.textAlign = 'center'; c.fillStyle = '#fff'; c.strokeStyle = '#10242b'; c.lineWidth = 4;
+    c.strokeText(txt, 0, -78); c.fillText(txt, 0, -78);
   },
 
   machines: {
@@ -195,6 +301,23 @@ const Art = {
       shade(c, 46, 16); box(c, -42, -30, 84, 32, 6, '#c9603c'); box(c, -36, -24, 34, 12, 2, '#5b2430'); poly(c, '#e6e2d6', 6, -30, 34, -30, 28, -74, 12, -74); box(c, -34, -44, 24, 16, 4, '#e6e2d6');
       ring(c, -22, -36, 4 + Math.sin(t * 6) * 2, 4 + Math.sin(t * 6) * 2, '#c9603c', 2);
       for (let i = 0; i < 4; i++) { const p = (t * .4 + i / 4) % 1; el(c, 20 + Math.sin(p * 4 + i) * 8, -76 - p * 44, 7 + p * 11, 6 + p * 8, `rgba(255,255,255,${.6 * (1 - p)})`); }
+    },
+    biogen(c, t) {
+      shade(c, 44, 15);
+      box(c, -38, -18, 76, 20, 6, '#3b4f54');
+      poly(c, '#c9883c', -36, -18, -20, -18, -16, -42, -42, -42); // trémie à nourriture
+      el(c, -29, -43, 12, 4, '#5fa858');
+      box(c, -18, -66, 44, 50, 12, '#2d5952');
+      box(c, -12, -56, 32, 30, 6, '#1a3833');
+      box(c, -10, -48, 28, 20, 4, '#6ec962');
+      for (let i = 0; i < 4; i++) {
+        const p = (t * .7 + i / 4) % 1;
+        el(c, -4 + i * 6, -30 - p * 22, 2.5, 2.5, `rgba(210,255,170,${1 - p})`);
+      }
+      box(c, 24, -52, 12, 36, 4, '#8c6142');
+      el(c, 4, -74, 14, 7, '#e6e2d6');
+      el(c, 4, -84, 7, 7, Math.sin(t * 7) > 0 ? '#ffc04a' : CYAN);
+      ring(c, 4, -84, 11 + Math.sin(t * 4) * 3, 5, 'rgba(95,240,214,.6)', 2);
     },
     reactor(c, t) {
       shade(c, 40, 15); box(c, -36, -16, 72, 18, 6, '#33425a'); poly(c, '#4a5d7a', -30, -16, 30, -16, 22, -28, -22, -28);

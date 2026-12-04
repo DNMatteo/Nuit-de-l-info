@@ -17,12 +17,31 @@
   </div>
 
   <aside id="phone" aria-label="Téléphone">
-    <nav id="phoneNav"></nav>
-    <canvas id="gps" width="440" height="440" hidden></canvas>
-    <div id="phoneBody"></div>
-    <div class="foot"><button class="mute" data-a="mute">Son</button><button class="music" data-a="music">Musique</button><button data-a="phone">Ranger</button></div>
+    <div class="phone-top">
+      <span id="phoneClock">08:00</span>
+      <span class="phone-notch" aria-hidden="true"><i></i></span>
+      <span id="phoneSig" class="phone-sig" aria-hidden="true"></span>
+    </div>
+    <div class="phone-screen">
+      <nav id="phoneNav"></nav>
+      <canvas id="gps" width="440" height="440" hidden></canvas>
+      <div id="phoneBody"></div>
+    </div>
+    <div class="foot">
+      <button class="mute" data-a="mute" title="Couper ou remettre le son">Son</button>
+      <button class="music" data-a="music" title="Couper ou remettre la musique">Musique</button>
+      <button class="icon-btn" data-a="settings" title="Paramètres" aria-label="Paramètres"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 .92 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51.92z"/></svg></button>
+      <button data-a="phone" title="Ranger le téléphone">Ranger</button>
+    </div>
+    <button class="home-bar" data-a="phone" aria-label="Ranger le téléphone" title="Ranger le téléphone"></button>
   </aside>
-  <button id="phoneBtn" data-a="phone">Téléphone</button>
+  <button id="phoneBtn" data-a="phone" aria-label="Sortir le téléphone" title="Sortir le téléphone">
+    <svg class="phone-ic" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="6" y="2.5" width="12" height="19" rx="3"/>
+      <line x1="10" y1="5.5" x2="14" y2="5.5"/>
+      <circle cx="12" cy="18.2" r="1"/>
+    </svg>
+  </button>
 
   <section id="computer" aria-label="Ordinateur central" hidden>
     <div class="screen">
@@ -40,9 +59,10 @@
       <div class="btns">
         <button id="continue" class="main" data-a="continue" hidden>Continuer</button>
         <button class="main" data-a="new">Nouvelle partie</button>
+        <button data-a="settings">Paramètres</button>
         <button class="mute" data-a="mute">Son</button>
       </div>
-      <p class="keys"><kbd>ZQSD</kbd> ou clic pour marcher <kbd>E</kbd> pour agir <kbd>Maj</kbd> pour courir <kbd>T</kbd> pour le téléphone</p>
+      <p id="titleKeys" class="keys"><kbd>ZQSD</kbd> ou clic pour marcher <kbd>E</kbd> pour agir <kbd>Maj</kbd> pour courir <kbd>T</kbd> pour le téléphone</p>
     </div>
   </section>
 
